@@ -1,0 +1,62 @@
+<#
+  Genera ventas\index.html (formulario) y ventas\admin.html (panel) con la lista de MODELOS.xlsx.
+  Uso:  powershell -ExecutionPolicy Bypass -File construir.ps1 [-Modelos "ruta\MODELOS.xlsx"]
+  Cada vez que cambies MODELOS.xlsx, vuelve a ejecutarlo y publica (git commit + push).
+#>
+param(
+  [string]$Modelos = "$env:USERPROFILE\OneDrive\Escritorio\MODELOS.xlsx",
+  [string]$Api = "https://ventas-luxury.marlon-pariona.workers.dev"
+)
+$ErrorActionPreference = "Stop"
+$aqui = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+function Read-Hoja([string]$xlsx) {
+  $tmp = Join-Path $env:TEMP ("xl_" + [guid]::NewGuid().ToString("N"))
+  New-Item -ItemType Directory $tmp | Out-Null
+  try {
+    Copy-Item $xlsx "$tmp\libro.zip"
+    Expand-Archive "$tmp\libro.zip" "$tmp\x"
+    $ss = @()
+    $ssPath = "$tmp\x\xl\sharedStrings.xml"
+    if (Test-Path $ssPath) {
+      [xml]$s = [IO.File]::ReadAllText($ssPath, [Text.Encoding]::UTF8)
+      foreach ($si in $s.sst.si) { $ss += ($si.SelectNodes(".//*[local-name()='t']") | ForEach-Object { $_.InnerText }) -join "" }
+    }
+    [xml]$x = [IO.File]::ReadAllText("$tmp\x\xl\worksheets\sheet1.xml", [Text.Encoding]::UTF8)
+    $celdas = @{}
+    foreach ($row in $x.worksheet.sheetData.row) {
+      foreach ($c in $row.c) {
+        if ($null -eq $c.v -and $null -eq $c.is) { continue }
+        $v = if ($c.t -eq "s") { $ss[[int]$c.v] } elseif ($c.t -eq "inlineStr") { $c.is.InnerText } else { [string]$c.v }
+        $celdas[$c.r] = $v
+      }
+    }
+    return $celdas
+  } finally { Remove-Item -Recurse -Force $tmp }
+}
+function J([string]$s) {
+  if ($null -eq $s) { $s = "" }
+  $s = ($s -replace '\s+', ' ').Trim()
+  return '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"'
+}
+
+$m = Read-Hoja $Modelos
+$mods = New-Object System.Collections.Generic.List[string]
+$ultimo = 0
+foreach ($k in $m.Keys) { if ($k -match '^[A-Z]+(\d+)$' -and [int]$Matches[1] -gt $ultimo) { $ultimo = [int]$Matches[1] } }
+for ($r = 4; $r -le $ultimo; $r++) {
+  $veh = $m["C$r"]; if (-not $veh) { continue }
+  $fil = [string]$m["D$r"]; $cod = [string]$m["E$r"]; $anio = [string]$m["H$r"]; $est = [string]$m["I$r"]
+  if ($fil -notmatch '^(2F|3F)$' -and $cod -notmatch '^CM-') { continue }   # solo pisos (sin precios)
+  if ($est -match '^[\d.,\s]+$') { $est = "" }
+  $mods.Add("[" + (J $veh) + "," + (J $fil) + "," + (J $cod) + "," + (J $anio) + "," + (J $est) + "]")
+}
+$fecha = (Get-Date).ToString("dd/MM/yyyy HH:mm")
+$datos = "{`"fecha`":" + (J $fecha) + ",`"modelos`":[" + ($mods -join ",") + "]}"
+$logo = [IO.File]::ReadAllText("$aqui\..\shalom-form\img-logo.txt", [Text.Encoding]::UTF8).Trim()
+
+foreach ($p in @(@("plantilla.html", "index.html"), @("plantilla-admin.html", "admin.html"))) {
+  $html = [IO.File]::ReadAllText("$aqui\$($p[0])", [Text.Encoding]::UTF8).Replace("__DATOS__", $datos).Replace("__LOGO__", $logo).Replace("__API__", $Api)
+  [IO.File]::WriteAllText("$aqui\$($p[1])", $html, (New-Object Text.UTF8Encoding($false)))
+}
+Write-Output ("Listo: {0} modelos -> index.html y admin.html ({1})" -f $mods.Count, $fecha)

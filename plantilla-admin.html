@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Panel de ventas</title>
+<meta name="theme-color" content="#0b0d0f">
+<meta name="robots" content="noindex">
+<link rel="icon" href="__LOGO__">
+<link rel="apple-touch-icon" href="__LOGO__">
+<style>
+  :root{
+    --brand-black:#0b0d0f; --brand-green:#22d36b; --brand-blue:#1f6fe0; --brand-silver:#9aa4ad;
+    --bg:#eef1f4; --card:#fff; --ink:#111417; --muted:#5b6470; --line:#d9dee4; --field:#f7f9fb;
+    --accent:#0f9d47; --accent-soft:#e6f6ec; --accent-text:#0b6b31;
+    --warn:#c0261b; --warn-soft:#fdecea; --pend:#8a5a00; --pend-soft:#fff3d6;
+    --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(11,13,15,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#07090a; --card:#13171a; --ink:#eef2f5; --muted:#9aa4ad; --line:#2a3138; --field:#0f1215;
+      --accent:#22d36b; --accent-soft:#0f2a1b; --accent-text:#7ff0ad;
+      --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.45);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#07090a; --card:#13171a; --ink:#eef2f5; --muted:#9aa4ad; --line:#2a3138; --field:#0f1215;
+    --accent:#22d36b; --accent-soft:#0f2a1b; --accent-text:#7ff0ad;
+    --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  button,input,select{font:inherit;color:inherit}
+  .top{background:var(--brand-black);color:#fff;border-bottom:4px solid var(--brand-blue);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+  .top img{width:42px;height:42px;border-radius:50%}
+  .top h1{font-size:1.05rem;margin:0}
+  .top p{margin:0;color:var(--brand-silver);font-size:.8rem}
+  .top button{margin-left:auto;background:none;border:1px solid #39424b;color:#cfd6dc;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
+  main{max-width:1100px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
+  h2{font-size:1.02rem;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .cnt{background:var(--pend-soft);color:var(--pend);border-radius:999px;padding:1px 9px;font-size:.8rem}
+  .in,select{background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;outline:none}
+  .in:focus,select:focus{border-color:var(--accent)}
+  .btn{border:1.5px solid var(--line);background:var(--field);border-radius:10px;padding:9px 12px;cursor:pointer;font-weight:600}
+  .btn.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+  .btn.prim{background:var(--brand-black);border-color:var(--brand-black);color:#fff}
+  .btn.ok{border-color:var(--accent);color:var(--accent-text)}
+  .btn.no{border-color:var(--warn);color:var(--warn)}
+  .fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .stat{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .stat small{color:var(--muted)}
+  .stat b{display:block;font-size:1.4rem;line-height:1.25}
+  .tabla{width:100%;border-collapse:collapse;font-size:.88rem}
+  .tabla th{text-align:left;color:var(--muted);font-weight:600;font-size:.78rem;border-bottom:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+  .tabla td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+  .wrap{overflow-x:auto}
+  .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;white-space:nowrap}
+  .est.aprobada{background:var(--accent-soft);color:var(--accent-text)} .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
+  .pend{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .pend .q{flex:1;min-width:220px}
+  .pend small,.muted{color:var(--muted);font-size:.82rem}
+  .aviso{border-radius:10px;padding:9px 12px;font-size:.9rem;margin-top:8px;background:var(--warn-soft);color:var(--warn)}
+  [hidden]{display:none!important}
+  @media (max-width:640px){.tabla .h-m{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="__LOGO__" alt="Luxury Skincar's">
+  <div><h1>Panel de ventas</h1><p>Luxury Skincar's · administrador</p></div>
+  <button id="salir" type="button" hidden>Salir</button>
+</header>
+<main>
+  <section class="card" id="vLogin" style="max-width:420px" hidden>
+    <h2>Clave de administrador</h2>
+    <input class="in" id="clave" type="password" autocomplete="current-password" style="width:100%">
+    <label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="recordar" checked> Recordar en este equipo</label>
+    <div class="aviso" id="loginMsg" hidden></div>
+    <button class="btn prim" id="entrar" type="button" style="width:100%;margin-top:12px">Entrar</button>
+  </section>
+
+  <div id="vPanel" hidden>
+    <section class="card">
+      <h2>Por aprobar <span class="cnt" id="nPend">0</span></h2>
+      <div class="muted" id="pendVacio">No hay ventas pendientes. Aquí aparecen los clientes que se registraron más de una vez.</div>
+      <div id="pendientes"></div>
+    </section>
+
+    <section class="card">
+      <div class="fila" style="margin-bottom:12px">
+        <div class="fila" id="rangos">
+          <button class="btn" data-r="hoy">Hoy</button><button class="btn" data-r="semana">Esta semana</button>
+          <button class="btn on" data-r="mes">Este mes</button><button class="btn" data-r="mesAnt">Mes anterior</button>
+        </div>
+        <input class="in" type="date" id="desde" aria-label="Desde"> <input class="in" type="date" id="hasta" aria-label="Hasta">
+        <select id="vend" aria-label="Vendedora"><option value="">Todas</option></select>
+      </div>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="card">
+      <h2>Descargar en Excel</h2>
+      <div class="fila">
+        <button class="btn" data-x="detalle">Detalle de ventas</button>
+        <button class="btn" data-x="dia">Resumen diario</button>
+        <button class="btn" data-x="semana">Resumen semanal</button>
+        <button class="btn" data-x="mes">Resumen mensual</button>
+      </div>
+      <p class="muted" style="margin:10px 0 0">Usa las fechas y la vendedora elegidas arriba. Los resúmenes cuentan solo ventas aprobadas.</p>
+    </section>
+
+    <section class="card">
+      <h2>Ventas <span class="muted" id="nVentas"></span></h2>
+      <div class="wrap"><table class="tabla">
+        <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Modelos</th><th>Pisos</th><th>Estado</th><th class="h-m"></th></tr></thead>
+        <tbody id="tabla"></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const API = "__API__";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let clave = null, datos = null, hoy = null;
+try { clave = localStorage.getItem("ventasAdmin"); } catch (e) {}
+
+async function api(ruta, opt = {}) {
+  const r = await fetch(API + ruta, { ...opt, headers: { "Content-Type": "application/json", "X-Admin": clave || "" } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || "No se pudo conectar."), { status: r.status });
+  return d;
+}
+
+/* ===== Fechas (Perú) ===== */
+const iso = d => d.toISOString().slice(0, 10);
+const deIso = s => new Date(s + "T12:00:00Z");
+const sumar = (s, n) => { const d = deIso(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+const lunes = s => { const d = deIso(s); return sumar(s, -((d.getUTCDay() + 6) % 7)); };
+const ddmm = s => { const [y, m, d] = s.split("-"); return `${d}/${m}/${y}`; };
+function rango(r) {
+  const h = hoy, [y, m] = h.split("-").map(Number);
+  if (r === "hoy") return [h, h];
+  if (r === "semana") return [lunes(h), sumar(lunes(h), 6)];
+  if (r === "mes") return [`${y}-${String(m).padStart(2, "0")}-01`, sumar(iso(new Date(Date.UTC(y, m, 1))), -1)];
+  const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  return [`${py}-${String(pm).padStart(2, "0")}-01`, sumar(`${y}-${String(m).padStart(2, "0")}-01`, -1)];
+}
+
+/* ===== Entrada ===== */
+async function entrar() {
+  clave = $("clave").value.trim();
+  if (!clave) return;
+  $("entrar").disabled = true; $("loginMsg").hidden = true;
+  try {
+    await cargar(true);
+    if ($("recordar").checked) try { localStorage.setItem("ventasAdmin", clave); } catch (e) {}
+    $("clave").value = "";
+  } catch (e) { clave = null; $("loginMsg").textContent = e.message; $("loginMsg").hidden = false; }
+  finally { $("entrar").disabled = false; }
+}
+$("entrar").onclick = entrar;
+$("clave").onkeydown = e => { if (e.key === "Enter") entrar(); };
+$("salir").onclick = () => { clave = null; try { localStorage.removeItem("ventasAdmin"); } catch (e) {} mostrar(false); };
+function mostrar(dentro) { $("vLogin").hidden = dentro; $("vPanel").hidden = !dentro; $("salir").hidden = !dentro; }
+
+/* ===== Datos ===== */
+async function cargar(inicial) {
+  if (inicial) {
+    const r0 = await api("/api/admin/ventas?desde=2999-01-01&hasta=2999-01-01");
+    hoy = r0.hoy;
+    $("vend").innerHTML = `<option value="">Todas</option>` + r0.vendedoras.map(v => `<option>${esc(v)}</option>`).join("");
+    if (!$("desde").value) { const [a, b] = rango("mes"); $("desde").value = a; $("hasta").value = b; }
+    mostrar(true);
+  }
+  const qs = new URLSearchParams({ desde: $("desde").value, hasta: $("hasta").value, vendedora: $("vend").value });
+  datos = await api("/api/admin/ventas?" + qs);
+  datos.ventas.forEach(v => v.items = JSON.parse(v.items || "[]"));
+  datos.pendientes.forEach(v => v.items = JSON.parse(v.items || "[]"));
+  pintar();
+}
+const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
+const hora = v => new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
+const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
+
+function pintar() {
+  const P = datos.pendientes;
+  $("nPend").textContent = P.length; $("pendVacio").hidden = P.length > 0;
+  $("pendientes").innerHTML = P.map(v => `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}
+      <br><small>${esc(modTxt(v))} · ${v.pisos} pisos</small><br><small>${esc(v.nota || "")}</small></div>
+      <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
+
+  const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
+  const porV = {};
+  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, p: 0 }; o.n++; o.p += v.pisos; });
+  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${ap.reduce((s, v) => s + v.pisos, 0)} pisos</b><small>${ap.length} ventas aprobadas</small></div>` +
+    Object.entries(porV).sort().map(([k, o]) => `<div class="stat"><small>${esc(k)}</small><b>${o.p} pisos</b><small>${o.n} ventas</small></div>`).join("");
+
+  $("nVentas").textContent = `(${V.length})`;
+  $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${v.pisos}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
+    <td class="h-m">${v.estado === "aprobada" ? `<button class="btn no" data-id="${v.id}" data-e="rechazada" style="padding:4px 8px;font-size:.78rem">Anular</button>` : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="muted">No hay ventas en estas fechas.</td></tr>`;
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-id]"); if (!b) return;
+  if (b.dataset.e === "rechazada" && !confirm(b.textContent === "Anular" ? "¿Anular esta venta? Dejará de contar en los reportes." : "¿Rechazar esta venta?")) return;
+  b.disabled = true;
+  try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); }
+  catch (er) { alert(er.message); b.disabled = false; }
+});
+$("rangos").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  [...$("rangos").children].forEach(x => x.classList.toggle("on", x === b));
+  const [a, z] = rango(b.dataset.r); $("desde").value = a; $("hasta").value = z; cargar();
+};
+["desde", "hasta"].forEach(id => $(id).onchange = () => { [...$("rangos").children].forEach(x => x.classList.remove("on")); cargar(); });
+$("vend").onchange = () => cargar();
+
+/* ===== Excel (CSV) ===== */
+function bajar(nombre, filas) {
+  const csv = "﻿" + filas.map(f => f.map(c => { const s = String(c ?? ""); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+}
+document.querySelector("[data-x]").parentElement.onclick = e => {
+  const b = e.target.closest("[data-x]"); if (!b || !datos) return;
+  const t = b.dataset.x, V = datos.ventas, vend = $("vend").value || "todas";
+  const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
+  if (t === "detalle") {
+    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Modelo", "Código", "Pisos", "Estado", "Nota"]];
+    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, x.cod, x.cant, v.estado, v.nota || ""])));
+    return bajar(`ventas_detalle_${suf}`, f);
+  }
+  const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
+  const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
+  const g = {};
+  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, p: 0 }; o.n++; o.p += v.pisos; });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); f.push([etiqueta(p), vd, g[k].n, g[k].p]); });
+  bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
+};
+
+if (clave) cargar(true).catch(() => { clave = null; mostrar(false); }); else mostrar(false);
+</script>
+</body>
+</html>

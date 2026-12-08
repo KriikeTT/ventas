@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ventas Luxury Skincar's</title>
+<meta name="description" content="Registro diario de ventas de las vendedoras.">
+<meta name="theme-color" content="#0b0d0f">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ventas LS">
+<link rel="icon" href="__LOGO__">
+<link rel="apple-touch-icon" href="__LOGO__">
+<style>
+  :root{
+    --brand-black:#0b0d0f; --brand-green:#22d36b; --brand-blue:#1f6fe0; --brand-silver:#9aa4ad;
+    --bg:#eef1f4; --card:#fff; --ink:#111417; --muted:#5b6470; --line:#d9dee4; --field:#f7f9fb;
+    --accent:#0f9d47; --accent-soft:#e6f6ec; --accent-text:#0b6b31;
+    --warn:#c0261b; --warn-soft:#fdecea; --pend:#8a5a00; --pend-soft:#fff3d6;
+    --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(11,13,15,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#07090a; --card:#13171a; --ink:#eef2f5; --muted:#9aa4ad; --line:#2a3138; --field:#0f1215;
+      --accent:#22d36b; --accent-soft:#0f2a1b; --accent-text:#7ff0ad;
+      --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.45);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#07090a; --card:#13171a; --ink:#eef2f5; --muted:#9aa4ad; --line:#2a3138; --field:#0f1215;
+    --accent:#22d36b; --accent-soft:#0f2a1b; --accent-text:#7ff0ad;
+    --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  button,input{font:inherit;color:inherit}
+  .top{background:var(--brand-black);color:#fff;border-bottom:4px solid var(--brand-blue);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+  .top img{width:42px;height:42px;border-radius:50%;flex:none}
+  .top h1{font-size:1.05rem;margin:0;line-height:1.2}
+  .top p{margin:0;color:var(--brand-silver);font-size:.8rem}
+  .top button{margin-left:auto;background:none;border:1px solid #39424b;color:#cfd6dc;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
+  main{max-width:560px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
+  h2{font-size:1.05rem;margin:0 0 12px}
+  label.lb{display:block;font-size:.85rem;color:var(--muted);margin:14px 0 6px;font-weight:600}
+  label.lb:first-of-type{margin-top:0}
+  .seg{display:flex;gap:8px}
+  .seg button{flex:1;border:1.5px solid var(--line);background:var(--field);border-radius:12px;padding:11px 8px;cursor:pointer;font-weight:600}
+  .seg button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+  .in{width:100%;font-size:1.05rem;background:var(--field);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;outline:none;-webkit-appearance:none}
+  .in:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .pre{position:relative}
+  .pre span{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:1.05rem}
+  .pre .in{padding-left:46px}
+  .aviso{border-radius:12px;padding:10px 12px;font-size:.9rem;margin-top:8px}
+  .aviso.mal{background:var(--warn-soft);color:var(--warn)}
+  .aviso.pend{background:var(--pend-soft);color:var(--pend)}
+  .aviso.ok{background:var(--accent-soft);color:var(--accent-text)}
+  .aviso[hidden]{display:none}
+  .busca{position:relative}
+  .sug{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;margin:0;padding:6px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(11,13,15,.2);max-height:min(55vh,380px);overflow-y:auto}
+  .sug[hidden]{display:none}
+  .sug button{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:10px;cursor:pointer}
+  .sug button:hover,.sug button.act{background:var(--accent-soft)}
+  .sug mark{background:none;color:var(--accent-text);font-weight:700}
+  .sug small{width:100%;color:var(--muted);font-size:.78rem}
+  .cod{font:600 .78rem ui-monospace,Consolas,monospace;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+  .tag{font-size:.7rem;font-weight:700;border-radius:6px;padding:1px 6px}
+  .tag.agot{background:var(--warn-soft);color:var(--warn)} .tag.pre{background:var(--pend-soft);color:var(--pend)}
+  .items{margin:10px 0 0;padding:0;list-style:none}
+  .items li{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 0}
+  .items li:first-child{border-top:0}
+  .items .nom{flex:1;min-width:0}
+  .items .nom b{display:block;font-size:.95rem;font-weight:600}
+  .items .nom small{color:var(--muted);font-size:.78rem}
+  .cant{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
+  .cant button{width:38px;height:38px;border:0;background:var(--field);font-size:1.2rem;cursor:pointer}
+  .cant span{min-width:30px;text-align:center;font-weight:700}
+  .quitar{border:0;background:none;color:var(--muted);font-size:1.3rem;width:32px;height:38px;cursor:pointer;flex:none}
+  .vacio{color:var(--muted);font-size:.9rem;padding:8px 0 0}
+  .total{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:2px solid var(--line);font-weight:700;font-size:1.1rem}
+  .go{width:100%;margin-top:14px;border:0;border-radius:14px;padding:15px;background:var(--brand-black);color:#fff;font-weight:700;font-size:1.05rem;cursor:pointer}
+  :root[data-theme="dark"] .go{background:var(--accent);color:#04140a}
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .go{background:var(--accent);color:#04140a}}
+  .go:disabled{opacity:.55}
+  .resumen{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+  .resumen div{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .resumen small{color:var(--muted);font-size:.8rem}
+  .resumen b{display:block;font-size:1.5rem;line-height:1.2}
+  .hoy{margin:0;padding:0;list-style:none}
+  .hoy li{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:flex-start}
+  .hoy li:first-child{border-top:0}
+  .hoy .q{flex:1;min-width:0}
+  .hoy .q b{font-weight:600}
+  .hoy .q small{display:block;color:var(--muted);font-size:.8rem}
+  .hoy .p{font-weight:700;white-space:nowrap}
+  .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px}
+  .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
+  .login{max-width:420px}
+  .pin{letter-spacing:.5em;text-align:center;font-size:1.4rem}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="__LOGO__" alt="Luxury Skincar's">
+  <div><h1>Registro de ventas</h1><p id="quien">Luxury Skincar's</p></div>
+  <button id="salir" type="button" hidden>Salir</button>
+</header>
+
+<main>
+  <!-- Entrada con PIN -->
+  <section class="card login" id="vLogin" hidden>
+    <h2>¿Quién eres?</h2>
+    <div class="seg" id="vendSeg"></div>
+    <label class="lb" for="pin">Tu PIN</label>
+    <input class="in pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="••••">
+    <div class="aviso mal" id="loginMsg" hidden></div>
+    <button class="go" id="entrar" type="button">Entrar</button>
+  </section>
+
+  <!-- Formulario -->
+  <section id="vForm" hidden>
+    <div class="card">
+      <h2>Nueva venta</h2>
+      <label class="lb">Cliente</label>
+      <div class="seg" id="tipoSeg">
+        <button type="button" data-t="celular" class="on">Celular</button>
+        <button type="button" data-t="usuario">@ Usuario</button>
+      </div>
+      <div class="pre" style="margin-top:10px"><span id="pref">+51</span>
+        <input class="in" id="cliente" inputmode="tel" autocomplete="off" placeholder="9XX XXX XXX">
+      </div>
+      <div class="aviso" id="cliMsg" hidden></div>
+
+      <label class="lb" for="q">Modelos vendidos</label>
+      <div class="busca">
+        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca por nombre o código: yaris, 535…" role="combobox" aria-expanded="false" aria-controls="sug">
+        <ul class="sug" id="sug" role="listbox" hidden></ul>
+      </div>
+      <ul class="items" id="items"></ul>
+      <div class="vacio" id="itemsVacio">Aún no agregas modelos.</div>
+      <div class="total"><span>Total de pisos</span><span id="total">0</span></div>
+      <div class="aviso" id="msg" hidden></div>
+      <button class="go" id="guardar" type="button">Guardar venta</button>
+    </div>
+
+    <div class="card">
+      <h2 id="hoyTit">Tus ventas de hoy</h2>
+      <div class="resumen"><div><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div></div>
+      <ul class="hoy" id="hoy"></ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const API = "__API__";
+const DATA = __DATOS__;
+const VENDEDORAS = ["Naye", "Bri"];
+
+/* ===== Modelos (mismo formato que la web del almacén) ===== */
+const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const titulo = s => s.toLowerCase().replace(/(^|[\s\/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
+  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
+const normCod = c => { const m = N(c).match(/\b(CM|BK)-\s*([A-Z]*\d+)/); return m ? m[1] + "-" + m[2] : ""; };
+const limpiaVeh = v => v.replace(/\s+(2F|3F)\b/gi, " ").replace(/\bTODAS LAS \w+/gi, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
+  .replace(/\b(19|20)\d\d\s*(\+|(-|al)\s*(19|20)\d\d)?/gi, " ").replace(/\s+/g, " ").trim();
+const anioCorto = a => {
+  const s = String(a || ""), r = s.match(/((?:19|20)\d\d)\s*(?:al|-|–|a)\s*((?:19|20)\d\d)/i);
+  if (r) return `${r[1]}-${r[2]}`;
+  const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
+};
+const MODELOS = DATA.modelos.map(([veh, filas, cod, anio, est]) => {
+  const v = titulo(limpiaVeh(veh)), c = anioCorto(anio);
+  const nombre = c ? `${v} ${c}` : v;
+  return { nombre, filas, cod: normCod(cod), anio, est: N(est), n: N(`${nombre} ${normCod(cod)} ${anio} ${filas}`) };
+});
+
+/* ===== Estado ===== */
+const $ = id => document.getElementById(id);
+let sesion = null, tipo = "celular", items = [], sugRes = [], sugAct = -1, guardando = false;
+try { sesion = JSON.parse(localStorage.getItem("ventasSesion") || "null"); } catch (e) {}
+
+async function api(ruta, opt = {}) {
+  const headers = { "Content-Type": "application/json", ...(sesion ? { "X-Vendedora": sesion.v, "X-Pin": sesion.p } : {}), ...(opt.headers || {}) };
+  const r = await fetch(API + ruta, { ...opt, headers });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || "No se pudo conectar. Revisa tu internet."), { status: r.status });
+  return d;
+}
+function aviso(el, cls, txt) { el.className = "aviso " + cls; el.textContent = txt; el.hidden = !txt; }
+
+/* ===== Entrada ===== */
+let elegida = null;
+function pintarLogin() {
+  $("vendSeg").innerHTML = VENDEDORAS.map(v => `<button type="button" data-v="${v}" class="${elegida === v ? "on" : ""}">${v}</button>`).join("");
+}
+$("vendSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; elegida = b.dataset.v; pintarLogin(); $("pin").focus(); };
+async function entrar() {
+  const p = $("pin").value.trim();
+  if (!elegida) return aviso($("loginMsg"), "mal", "Elige tu nombre.");
+  if (!p) return aviso($("loginMsg"), "mal", "Escribe tu PIN.");
+  $("entrar").disabled = true; aviso($("loginMsg"), "", "");
+  try {
+    sesion = { v: elegida, p };
+    await api("/api/entrar", { method: "POST" });
+    try { localStorage.setItem("ventasSesion", JSON.stringify(sesion)); } catch (e) {}
+    $("pin").value = ""; mostrar();
+  } catch (e) { sesion = null; aviso($("loginMsg"), "mal", e.message); }
+  finally { $("entrar").disabled = false; }
+}
+$("entrar").onclick = entrar;
+$("pin").onkeydown = e => { if (e.key === "Enter") entrar(); };
+$("salir").onclick = () => { sesion = null; try { localStorage.removeItem("ventasSesion"); } catch (e) {} mostrar(); };
+
+function mostrar() {
+  const dentro = !!sesion;
+  $("vLogin").hidden = dentro; $("vForm").hidden = !dentro; $("salir").hidden = !dentro;
+  $("quien").textContent = dentro ? `Vendedora: ${sesion.v}` : "Luxury Skincar's";
+  if (dentro) cargarHoy(); else pintarLogin();
+}
+
+/* ===== Cliente ===== */
+$("tipoSeg").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  tipo = b.dataset.t;
+  [...$("tipoSeg").children].forEach(x => x.classList.toggle("on", x === b));
+  $("pref").textContent = tipo === "celular" ? "+51" : "@";
+  $("cliente").inputMode = tipo === "celular" ? "tel" : "text";
+  $("cliente").placeholder = tipo === "celular" ? "9XX XXX XXX" : "usuario del cliente";
+  $("cliente").value = ""; aviso($("cliMsg"), "", ""); $("cliente").focus();
+};
+function clienteValido() {
+  const v = $("cliente").value.trim();
+  if (tipo === "celular") { const d = v.replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; }
+  const u = v.replace(/^@+/, "").replace(/\s+/g, ""); return u.length >= 2 ? u : "";
+}
+let tCli = null, revisado = "";
+$("cliente").addEventListener("input", () => {
+  aviso($("cliMsg"), "", ""); clearTimeout(tCli);
+  tCli = setTimeout(revisarCliente, 600);
+});
+async function revisarCliente() {
+  const c = clienteValido(); if (!c || !sesion) return;
+  revisado = c;
+  try {
+    const r = await api(`/api/cliente?tipo=${tipo}&valor=${encodeURIComponent(c)}`);
+    if (revisado !== c) return;
+    if (r.existe) aviso($("cliMsg"), "pend", `Este cliente ya lo registró ${r.vendedora} el ${fechaCorta(r.fecha)}. Si guardas, la venta queda pendiente hasta que el administrador la apruebe.`);
+  } catch (e) {}
+}
+const fechaCorta = f => { const [y, m, d] = String(f).split("-"); return `${d}/${m}/${y}`; };
+
+/* ===== Modelos ===== */
+const plano = c => c.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+function resaltar(texto, tokens) {
+  const chars = [...texto], norm = chars.map(c => plano(c).charAt(0) || c).join(""), marca = new Array(chars.length).fill(false);
+  tokens.forEach(t => { const p = norm.indexOf(t); if (p >= 0) for (let k = p; k < p + t.length && k < chars.length; k++) marca[k] = true; });
+  return chars.map((c, k) => (marca[k] && !marca[k - 1] ? "<mark>" : "") + esc(c) + (marca[k] && !marca[k + 1] ? "</mark>" : "")).join("");
+}
+const badge = est => /AGOTADO/.test(est) ? `<span class="tag agot">AGOTADO</span>` : /PRE/.test(est) ? `<span class="tag pre">PRE-VENTA</span>` : "";
+function sugerir() {
+  const q = N($("q").value); sugAct = -1;
+  if (!q) { $("sug").hidden = true; $("q").setAttribute("aria-expanded", "false"); return; }
+  const tokens = q.split(" ");
+  sugRes = MODELOS.filter(m => tokens.every(t => m.n.includes(t)))
+    .sort((a, b) => (N(b.nombre).startsWith(q) - N(a.nombre).startsWith(q)) || a.nombre.localeCompare(b.nombre, "es")).slice(0, 8);
+  const libre = { nombre: titulo($("q").value.trim()), cod: "", filas: "", est: "", libre: true };
+  const conLetras = /[A-Z]{3}/.test(q.replace(/\b(CM|BK)\b/g, ""));
+  const lista = conLetras || !sugRes.length ? [...sugRes, libre] : sugRes;
+  sugRes = lista;
+  $("sug").innerHTML = lista.map((m, k) => m.libre
+    ? `<li><button type="button" data-k="${k}"><span>Agregar “${esc(m.nombre)}”</span><small>No está en la lista de modelos</small></button></li>`
+    : `<li><button type="button" data-k="${k}">${m.cod ? `<span class="cod">${esc(m.cod)}</span>` : ""}<span>${resaltar(m.nombre, tokens)}</span>${badge(m.est)}<small>${esc([m.filas, m.anio].filter(Boolean).join(" · "))}</small></button></li>`).join("");
+  $("sug").hidden = false; $("q").setAttribute("aria-expanded", "true");
+}
+function agregar(m) {
+  const id = (m.cod || "") + "|" + m.nombre;
+  const ya = items.find(x => x.id === id);
+  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, cant: 1 });
+  $("q").value = ""; $("sug").hidden = true; pintarItems(); aviso($("msg"), "", "");
+}
+$("q").addEventListener("input", sugerir);
+$("q").addEventListener("keydown", e => {
+  if ($("sug").hidden) return;
+  const bs = [...$("sug").querySelectorAll("button")];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sugAct = (sugAct + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length; bs.forEach((b, k) => b.classList.toggle("act", k === sugAct)); }
+  else if (e.key === "Enter") { e.preventDefault(); agregar(sugRes[Math.max(0, sugAct)]); }
+  else if (e.key === "Escape") $("sug").hidden = true;
+});
+$("sug").addEventListener("mousedown", e => e.preventDefault());
+$("sug").addEventListener("click", e => { const b = e.target.closest("button"); if (b) agregar(sugRes[+b.dataset.k]); });
+$("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 150));
+
+function pintarItems() {
+  $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas].filter(Boolean).join(" · ") || "Modelo escrito a mano")}</small></div>
+    <div class="cant"><button type="button" data-k="${k}" data-d="-1" aria-label="Quitar uno">−</button><span>${x.cant}</span><button type="button" data-k="${k}" data-d="1" aria-label="Sumar uno">+</button></div>
+    <button class="quitar" type="button" data-k="${k}" data-x="1" aria-label="Quitar modelo">×</button></li>`).join("");
+  $("itemsVacio").hidden = items.length > 0;
+  $("total").textContent = items.reduce((s, x) => s + x.cant, 0);
+}
+$("items").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = +b.dataset.k;
+  if (b.dataset.x) items.splice(k, 1);
+  else { items[k].cant = Math.max(1, Math.min(50, items[k].cant + +b.dataset.d)); }
+  pintarItems();
+};
+
+/* ===== Guardar ===== */
+$("guardar").onclick = async () => {
+  if (guardando) return;
+  const c = clienteValido();
+  if (!c) return aviso($("msg"), "mal", tipo === "celular" ? "Escribe el celular del cliente (9 dígitos)." : "Escribe el usuario del cliente.");
+  if (!items.length) return aviso($("msg"), "mal", "Agrega al menos un modelo.");
+  guardando = true; $("guardar").disabled = true; aviso($("msg"), "", "");
+  try {
+    const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, cant: x.cant })) }) });
+    if (r.estado === "pendiente") aviso($("msg"), "pend", `Guardada como pendiente: ${r.nota}. El administrador la tiene que aprobar.`);
+    else aviso($("msg"), "ok", `Venta guardada: ${r.pisos} piso${r.pisos === 1 ? "" : "s"}.`);
+    items = []; pintarItems(); $("cliente").value = ""; aviso($("cliMsg"), "", "");
+    cargarHoy();
+  } catch (e) {
+    if (e.status === 401) { aviso($("msg"), "mal", "Tu PIN cambió o expiró. Vuelve a entrar."); setTimeout(() => $("salir").click(), 1500); }
+    else aviso($("msg"), "mal", e.message);
+  } finally { guardando = false; $("guardar").disabled = false; }
+};
+
+/* ===== Ventas de hoy ===== */
+async function cargarHoy() {
+  try {
+    const r = await api("/api/hoy");
+    const vs = r.ventas.map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
+    const validas = vs.filter(v => v.estado === "aprobada");
+    $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
+    $("nVentas").textContent = validas.length;
+    $("nPisos").textContent = validas.reduce((s, v) => s + v.pisos, 0);
+    $("hoy").innerHTML = vs.length ? vs.map(v => {
+      const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
+      return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}
+        <small>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${v.pisos} piso${v.pisos === 1 ? "" : "s"}</div></li>`;
+    }).join("") : `<li><div class="q"><small>Todavía no registras ventas hoy.</small></div></li>`;
+  } catch (e) {
+    if (e.status === 401) $("salir").click();
+  }
+}
+
+mostrar();
+</script>
+</body>
+</html>
