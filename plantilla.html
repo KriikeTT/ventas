@@ -109,16 +109,17 @@
 <body>
 <header class="top">
   <img src="__LOGO__" alt="Luxury Skincar's">
-  <div><h1>Registro de ventas</h1><p id="quien">Luxury Skincar's</p></div>
+  <div><h1>Panel de ventas</h1><p id="quien">Luxury Skincar's</p></div>
   <button id="salir" type="button" hidden>Salir</button>
 </header>
 
 <main>
   <!-- Entrada con PIN -->
   <section class="card login" id="vLogin" hidden>
-    <h2>¿Quién eres?</h2>
+    <h2 style="margin-bottom:2px">Bienvenido a tu panel de ventas</h2>
+    <p class="lb" style="margin-top:0">¿Quién eres?</p>
     <div class="seg" id="vendSeg"></div>
-    <label class="lb" for="pin">Tu PIN</label>
+    <label class="lb" for="pin" id="pinLb">Tu PIN</label>
     <input class="in pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="••••">
     <div class="aviso mal" id="loginMsg" hidden></div>
     <button class="go" id="entrar" type="button">Entrar</button>
@@ -211,14 +212,28 @@ function aviso(el, cls, txt) { el.className = "aviso " + cls; el.textContent = t
 /* ===== Entrada ===== */
 let elegida = null;
 function pintarLogin() {
-  $("vendSeg").innerHTML = VENDEDORAS.map(v => `<button type="button" data-v="${v}" class="${elegida === v ? "on" : ""}">${v}</button>`).join("");
+  $("vendSeg").innerHTML = [...VENDEDORAS, "Admin"].map(v => `<button type="button" data-v="${v}" class="${elegida === v ? "on" : ""}">${v}</button>`).join("");
+  const adm = elegida === "Admin";   // el administrador escribe su clave (puede tener letras)
+  $("pinLb").textContent = adm ? "Clave de administrador" : "Tu PIN";
+  $("pin").inputMode = adm ? "text" : "numeric"; $("pin").maxLength = adm ? 80 : 12;
+  $("pin").classList.toggle("pin", !adm); $("pin").placeholder = adm ? "Clave" : "••••";
 }
 $("vendSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; elegida = b.dataset.v; pintarLogin(); $("pin").focus(); };
+async function entrarAdmin(clave) {
+  const r = await fetch(API + "/api/admin/ventas?desde=2999-01-01&hasta=2999-01-01", { headers: { "X-Admin": clave } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "No se pudo conectar.");
+  try { localStorage.setItem("ventasAdmin", clave); } catch (e) {}
+  location.href = "admin.html";
+}
 async function entrar() {
   const p = $("pin").value.trim();
   if (!elegida) return aviso($("loginMsg"), "mal", "Elige tu nombre.");
-  if (!p) return aviso($("loginMsg"), "mal", "Escribe tu PIN.");
+  if (!p) return aviso($("loginMsg"), "mal", elegida === "Admin" ? "Escribe la clave de administrador." : "Escribe tu PIN.");
   $("entrar").disabled = true; aviso($("loginMsg"), "", "");
+  if (elegida === "Admin") {
+    try { await entrarAdmin(p); } catch (e) { aviso($("loginMsg"), "mal", e.message); }
+    $("entrar").disabled = false; return;
+  }
   try {
     sesion = { v: elegida, p };
     await api("/api/entrar", { method: "POST" });
@@ -233,6 +248,7 @@ $("salir").onclick = () => { sesion = null; try { localStorage.removeItem("venta
 
 function mostrar() {
   const dentro = !!sesion;
+  if (!dentro) { let adm = null; try { adm = localStorage.getItem("ventasAdmin"); } catch (e) {} if (adm) { location.replace("admin.html"); return; } }
   $("vLogin").hidden = dentro; $("vForm").hidden = !dentro; $("salir").hidden = !dentro;
   $("quien").textContent = dentro ? `Vendedora: ${sesion.v}` : "Luxury Skincar's";
   if (dentro) cargarHoy(); else pintarLogin();

@@ -189,7 +189,7 @@ async function entrar() {
 }
 $("entrar").onclick = entrar;
 $("clave").onkeydown = e => { if (e.key === "Enter") entrar(); };
-$("salir").onclick = () => { clave = null; try { localStorage.removeItem("ventasAdmin"); } catch (e) {} mostrar(false); };
+$("salir").onclick = () => { clave = null; try { localStorage.removeItem("ventasAdmin"); } catch (e) {} location.replace("./"); };
 function mostrar(dentro) { $("vLogin").hidden = dentro; $("vPanel").hidden = !dentro; $("salir").hidden = !dentro; }
 
 /* ===== Datos ===== */
@@ -376,7 +376,12 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 
-if (clave) cargar(true).catch(() => { clave = null; mostrar(false); }); else mostrar(false);
+// Se entra desde la página principal (elegir "Admin"); sin clave guardada o con clave inválida se vuelve allí
+if (!clave) location.replace("./");
+else cargar(true).catch(e => {
+  if (e.status === 401) { try { localStorage.removeItem("ventasAdmin"); } catch (er) {} location.replace("./"); }
+  else { mostrar(false); $("loginMsg").textContent = e.message; $("loginMsg").hidden = false; }
+});
 </script>
 </body>
 </html>
