@@ -101,7 +101,31 @@
   .hoy .p small{font-weight:400;color:var(--muted);font-size:.78rem}
   .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px}
   .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
-  .login{max-width:420px}
+  .login{max-width:560px}
+  /* Cartillas de entrada: foto + nombre, se comportan como botón */
+  .fichas{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 4px}
+  .ficha{position:relative;display:flex;flex-direction:column;padding:0;border:2px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden;cursor:pointer;text-align:center;
+    box-shadow:0 2px 4px rgba(0,0,0,.06),0 10px 22px rgba(11,13,15,.10);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,border-color .2s;
+    animation:entra .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 110ms)}
+  .ficha .foto{display:block;aspect-ratio:4/5;overflow:hidden;background:var(--field)}
+  .ficha img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s cubic-bezier(.2,.8,.2,1),filter .3s}
+  .ficha .nom{display:block;font-weight:800;font-size:1.02rem;padding:9px 6px 0}
+  .ficha .rol{display:block;color:var(--muted);font-size:.74rem;padding:1px 6px 10px}
+  .ficha::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-120%);pointer-events:none}
+  .ficha:hover,.ficha:focus-visible{transform:translateY(-6px);box-shadow:0 6px 12px rgba(0,0,0,.08),0 18px 34px rgba(11,13,15,.18);outline:none}
+  .ficha:hover img{transform:scale(1.06)}
+  .ficha:hover::after{transform:translateX(120%);transition:transform .8s}
+  .ficha:active{transform:translateY(-1px) scale(.97);transition-duration:.08s}
+  .ficha.on{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft),0 18px 34px rgba(11,13,15,.18);transform:translateY(-6px)}
+  .ficha.on img{transform:scale(1.06)}
+  .fichas.elegido .ficha:not(.on) img{filter:grayscale(.7) opacity(.75)}
+  .ficha .check{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-weight:800;display:grid;place-items:center;transform:scale(0);transition:transform .3s cubic-bezier(.3,1.6,.5,1);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+  .ficha.on .check{transform:scale(1)}
+  #pinBox{animation:sube .35s ease both}
+  @keyframes entra{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+  @keyframes sube{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @media (max-width:380px){.fichas{gap:8px}.ficha .nom{font-size:.92rem}}
+  @media (prefers-reduced-motion: reduce){.ficha,.ficha img,.ficha::after,.ficha .check,#pinBox{animation:none!important;transition:none!important}}
   .pin{letter-spacing:.5em;text-align:center;font-size:1.4rem}
   [hidden]{display:none!important}
 </style>
@@ -118,11 +142,13 @@
   <section class="card login" id="vLogin" hidden>
     <h2 style="margin-bottom:2px">Bienvenido a tu panel de ventas</h2>
     <p class="lb" style="margin-top:0">¿Quién eres?</p>
-    <div class="seg" id="vendSeg"></div>
+    <div class="fichas" id="vendSeg" role="group" aria-label="Elige quién eres"></div>
+    <div id="pinBox" hidden>
     <label class="lb" for="pin" id="pinLb">Tu PIN</label>
     <input class="in pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="••••">
     <div class="aviso mal" id="loginMsg" hidden></div>
     <button class="go" id="entrar" type="button">Entrar</button>
+    </div>
   </section>
 
   <!-- Formulario -->
@@ -212,7 +238,13 @@ function aviso(el, cls, txt) { el.className = "aviso " + cls; el.textContent = t
 /* ===== Entrada ===== */
 let elegida = null;
 function pintarLogin() {
-  $("vendSeg").innerHTML = [...VENDEDORAS, "Admin"].map(v => `<button type="button" data-v="${v}" class="${elegida === v ? "on" : ""}">${v}</button>`).join("");
+  if (!$("vendSeg").children.length)   // se dibujan una vez (así la animación de entrada no se repite)
+    $("vendSeg").innerHTML = [...VENDEDORAS, "Admin"].map((v, i) => `<button type="button" class="ficha" data-v="${v}" style="--i:${i}" aria-pressed="false">
+      <span class="foto"><img src="img/${v.toLowerCase()}.webp" alt="" width="480" height="600"></span>
+      <span class="nom">${v}</span><span class="rol">${v === "Admin" ? "Administrador" : "Vendedora"}</span><span class="check" aria-hidden="true">✓</span></button>`).join("");
+  [...$("vendSeg").children].forEach(b => { const on = b.dataset.v === elegida; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $("vendSeg").classList.toggle("elegido", !!elegida);
+  $("pinBox").hidden = !elegida;
   const adm = elegida === "Admin";   // el administrador escribe su clave (puede tener letras)
   $("pinLb").textContent = adm ? "Clave de administrador" : "Tu PIN";
   $("pin").inputMode = adm ? "text" : "numeric"; $("pin").maxLength = adm ? 80 : 12;
