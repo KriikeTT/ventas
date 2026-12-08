@@ -231,6 +231,8 @@ const PRECIO_FILAS = { "2F": 360, "3F": 400 };
 const sol = n => "S/ " + (+n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const precioDe = x => x.precio != null && x.precio !== "" ? +x.precio || 0 : (PRECIO_FILAS[x.filas] || 0);
 const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0), 0);
+const montoVenta = v => Math.max(0, montoDe(v.items) - (+v.descuento || 0));   // total cobrado: productos menos descuento (combos)
+const descTxt = v => +v.descuento ? ` · desc. −${sol(v.descuento)}` : "";
 const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
 const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
 
@@ -238,20 +240,20 @@ function pintar() {
   const P = datos.pendientes;
   $("nPend").textContent = P.length; $("pendVacio").hidden = P.length > 0;
   $("pendientes").innerHTML = P.map(v => `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}
-      <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))} · <b>${esc(sol(montoDe(v.items)))}</b></small><br><small>${esc(v.nota || "")}</small></div>
+      <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))} · <b>${esc(sol(montoVenta(v)))}</b>${esc(descTxt(v))}</small><br><small>${esc(v.nota || "")}</small></div>
       <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
 
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
   const porV = {};
-  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
+  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [], m: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); });
   const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera")].filter(Boolean).map(s => " · " + s).join("");
   const T = cuenta(ap.flatMap(v => v.items));
-  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(montoDe(ap.flatMap(v => v.items))))}</b><small>${T.piso} pisos · ${ap.length} ventas aprobadas${extra(T)}</small></div>` +
-    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(montoDe(o.it)))}</b><small>${c.piso} pisos · ${o.n} ventas${extra(c)}</small></div>`; }).join("");
+  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(ap.reduce((s, v) => s + montoVenta(v), 0)))}</b><small>${T.piso} pisos · ${ap.length} ventas aprobadas${extra(T)}</small></div>` +
+    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(o.m))}</b><small>${c.piso} pisos · ${o.n} ventas${extra(c)}</small></div>`; }).join("");
 
   $("nVentas").textContent = `(${V.length})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoDe(v.items)))}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
     <td class="h-m">${v.estado === "aprobada" ? `<button class="btn no" data-id="${v.id}" data-e="rechazada" style="padding:4px 8px;font-size:.78rem">Anular</button>` : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
@@ -294,7 +296,7 @@ async function cargarSemanas() {
   r.ventas.forEach(v => {
     if (v.estado !== "aprobada") return;
     const it = JSON.parse(v.items || "[]"), k = ws.indexOf(lunes(v.fecha)); if (k < 0) return;
-    const m = montoDe(it), p = cuenta(it).piso;
+    const m = montoVenta({ items: it, descuento: v.descuento }), p = cuenta(it).piso;
     ["Total", v.vendedora].forEach(s => {
       const o = val[s] && val[s][k]; if (o) { o.monto += m; o.pisos += p; o.ventas++; }
       const q = k === 10 && v.fecha <= corte && parc[s]; if (q) { q.monto += m; q.pisos += p; q.ventas++; }
@@ -376,15 +378,17 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
     const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""])));
+    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
+      if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
+    });
     return bajar(`ventas_detalle_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
   const g = {};
-  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Monto (S/)"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, montoDe(g[k].it).toFixed(2)]); });
+  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [], m: 0, d: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Descuentos (S/)", "Monto cobrado (S/)"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, g[k].d.toFixed(2), g[k].m.toFixed(2)]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 

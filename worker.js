@@ -13,7 +13,9 @@ const SQL_TABLA = `CREATE TABLE IF NOT EXISTS ventas (
   ts TEXT NOT NULL, fecha TEXT NOT NULL, vendedora TEXT NOT NULL,
   tipo TEXT NOT NULL, cliente TEXT NOT NULL, clave TEXT NOT NULL,
   items TEXT NOT NULL, pisos INTEGER NOT NULL,
-  estado TEXT NOT NULL, nota TEXT, revisado TEXT)`;
+  estado TEXT NOT NULL, nota TEXT, revisado TEXT, descuento REAL NOT NULL DEFAULT 0)`;
+// Para tablas creadas antes de existir la columna descuento (si ya existe, da error y se ignora)
+const SQL_COL_DESCUENTO = "ALTER TABLE ventas ADD COLUMN descuento REAL NOT NULL DEFAULT 0";
 const SQL_INDICE = "CREATE INDEX IF NOT EXISTS ventas_clave ON ventas(clave)";
 // Índices para que "ventas de hoy", el panel y los pendientes no lean toda la tabla (límite de lecturas diarias)
 const SQL_INDICE_FECHA = "CREATE INDEX IF NOT EXISTS ventas_fecha ON ventas(fecha, vendedora)";
@@ -59,7 +61,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     if (!env.DB) return json({ error: "Falta conectar la base de datos (binding DB)." }, 500);
 
-    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); tablaLista = true; }
+    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); try { await env.DB.prepare(SQL_COL_DESCUENTO).run(); } catch (e) {} tablaLista = true; }
 
     const url = new URL(req.url);
     const ruta = url.pathname.replace(/\/+$/, "");
@@ -99,18 +101,21 @@ export default {
       // "pisos" cuenta solo pisos; correlluvias y pisaderas van en items y se suman aparte en las páginas
       const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
       const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
+      // descuento en soles por combos o precios especiales: no puede pasar el subtotal
+      const subtotal = items.reduce((s, x) => s + x.precio * x.cant, 0);
+      const descuento = Math.round(Math.max(0, Math.min(subtotal, Number(b.descuento) || 0)) * 100) / 100;
 
       const previa = await env.DB.prepare("SELECT vendedora, fecha FROM ventas WHERE clave = ? AND estado != 'rechazada' ORDER BY id LIMIT 1").bind(clave).first();
       const estado = previa ? "pendiente" : "aprobada";
       const nota = previa ? `Cliente ya registrado por ${previa.vendedora} el ${previa.fecha}` : null;
-      const r = await env.DB.prepare("INSERT INTO ventas (ts, fecha, vendedora, tipo, cliente, clave, items, pisos, estado, nota) VALUES (?,?,?,?,?,?,?,?,?,?)")
-        .bind(new Date().toISOString(), fechaPeru(), vendedora, tipo, cliente, clave, JSON.stringify(items), pisos, estado, nota).run();
-      return json({ ok: true, id: r.meta.last_row_id, estado, nota, pisos });
+      const r = await env.DB.prepare("INSERT INTO ventas (ts, fecha, vendedora, tipo, cliente, clave, items, pisos, estado, nota, descuento) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(new Date().toISOString(), fechaPeru(), vendedora, tipo, cliente, clave, JSON.stringify(items), pisos, estado, nota, descuento).run();
+      return json({ ok: true, id: r.meta.last_row_id, estado, nota, pisos, descuento });
     }
 
     if (ruta === "/api/hoy" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
-      const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
+      const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
         .bind(vendedora, fechaPeru()).all();
       return json({ fecha: fechaPeru(), ventas: results });
     }
