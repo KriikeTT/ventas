@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Panel de ventas</title>
-<meta name="theme-color" content="#0b0d0f">
+<meta name="theme-color" content="#00b84a">
 <meta name="robots" content="noindex">
 <link rel="icon" href="__LOGO__">
 <link rel="apple-touch-icon" href="__LOGO__">
@@ -44,13 +44,25 @@
     --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  body{margin:0;background:#00b84a;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;min-height:100dvh}
+  /* Mismo fondo que la portada: verde a la izquierda que se degrada a azul cielo a la derecha */
+  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+    radial-gradient(ellipse 38% 26% at 82% 78%, rgba(255,255,255,.50), transparent 70%),
+    radial-gradient(ellipse 26% 18% at 94% 34%, rgba(255,255,255,.32), transparent 70%),
+    radial-gradient(ellipse 34% 22% at 46% 14%, rgba(255,255,255,.16), transparent 70%),
+    linear-gradient(100deg,#00b84a 0%,#00bd52 24%,#12c084 42%,#2db3d2 62%,#3c9ef2 82%,#64b2f8 100%)}
+  @media (orientation: portrait) and (max-width: 900px){
+    body::before{background:
+      radial-gradient(ellipse 70% 20% at 85% 88%, rgba(255,255,255,.45), transparent 70%),
+      radial-gradient(ellipse 50% 14% at 90% 40%, rgba(255,255,255,.25), transparent 70%),
+      linear-gradient(150deg,#00b84a 0%,#00bd52 25%,#14c088 48%,#2fb1d6 72%,#4aa6f5 100%)}
+  }
   button,input,select{font:inherit;color:inherit}
-  .top{background:var(--brand-black);color:#fff;border-bottom:4px solid var(--brand-blue);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+  .top{position:sticky;top:0;z-index:5;background:rgba(0,40,20,.22);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;border-bottom:1px solid rgba(255,255,255,.25);padding:10px max(16px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
   .top img{width:42px;height:42px;border-radius:50%}
   .top h1{font-size:1.05rem;margin:0}
-  .top p{margin:0;color:var(--brand-silver);font-size:.8rem}
-  .top button{margin-left:auto;background:none;border:1px solid #39424b;color:#cfd6dc;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
+  .top p{margin:0;color:rgba(255,255,255,.85);font-size:.8rem}
+  .top button{margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
   main{max-width:1100px;margin:0 auto;padding:16px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
   h2{font-size:1.02rem;margin:0 0 12px;display:flex;align-items:center;gap:8px}
