@@ -15,6 +15,9 @@ const SQL_TABLA = `CREATE TABLE IF NOT EXISTS ventas (
   items TEXT NOT NULL, pisos INTEGER NOT NULL,
   estado TEXT NOT NULL, nota TEXT, revisado TEXT)`;
 const SQL_INDICE = "CREATE INDEX IF NOT EXISTS ventas_clave ON ventas(clave)";
+// Índices para que "ventas de hoy", el panel y los pendientes no lean toda la tabla (límite de lecturas diarias)
+const SQL_INDICE_FECHA = "CREATE INDEX IF NOT EXISTS ventas_fecha ON ventas(fecha, vendedora)";
+const SQL_INDICE_ESTADO = "CREATE INDEX IF NOT EXISTS ventas_estado ON ventas(estado)";
 let tablaLista = false;
 
 // Hora de Perú (UTC-5, sin horario de verano)
@@ -56,7 +59,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     if (!env.DB) return json({ error: "Falta conectar la base de datos (binding DB)." }, 500);
 
-    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE)]); tablaLista = true; }
+    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); tablaLista = true; }
 
     const url = new URL(req.url);
     const ruta = url.pathname.replace(/\/+$/, "");
