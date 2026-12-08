@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ventas Luxury Skincar's</title>
 <meta name="description" content="Registro diario de ventas de las vendedoras.">
-<meta name="theme-color" content="#0b0d0f">
+<meta name="theme-color" content="#00b84a">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -34,13 +34,25 @@
     --warn:#ff7b6e; --warn-soft:#3a1f1c; --pend:#ffcf6e; --pend-soft:#33280f;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#00b84a;color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;min-height:100vh;min-height:100dvh}
+  /* Fondo de toda la página: verde a la izquierda que se degrada a azul cielo a la derecha (capa fija, también en iPhone) */
+  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+    radial-gradient(ellipse 38% 26% at 82% 78%, rgba(255,255,255,.50), transparent 70%),
+    radial-gradient(ellipse 26% 18% at 94% 34%, rgba(255,255,255,.32), transparent 70%),
+    radial-gradient(ellipse 34% 22% at 46% 14%, rgba(255,255,255,.16), transparent 70%),
+    linear-gradient(100deg,#00b84a 0%,#00bd52 24%,#12c084 42%,#2db3d2 62%,#3c9ef2 82%,#64b2f8 100%)}
+  @media (orientation: portrait) and (max-width: 900px){
+    body::before{background:
+      radial-gradient(ellipse 70% 20% at 85% 88%, rgba(255,255,255,.45), transparent 70%),
+      radial-gradient(ellipse 50% 14% at 90% 40%, rgba(255,255,255,.25), transparent 70%),
+      linear-gradient(150deg,#00b84a 0%,#00bd52 25%,#14c088 48%,#2fb1d6 72%,#4aa6f5 100%)}
+  }
   button,input{font:inherit;color:inherit}
-  .top{background:var(--brand-black);color:#fff;border-bottom:4px solid var(--brand-blue);padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+  .top{background:rgba(0,40,20,.22);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;border-bottom:1px solid rgba(255,255,255,.25);padding:10px max(16px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
   .top img{width:42px;height:42px;border-radius:50%;flex:none}
   .top h1{font-size:1.05rem;margin:0;line-height:1.2}
-  .top p{margin:0;color:var(--brand-silver);font-size:.8rem}
-  .top button{margin-left:auto;background:none;border:1px solid #39424b;color:#cfd6dc;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
+  .top p{margin:0;color:rgba(255,255,255,.85);font-size:.8rem}
+  .top button{margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:10px;padding:6px 10px;font-size:.82rem;cursor:pointer}
   main{max-width:560px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
   .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
   h2{font-size:1.05rem;margin:0 0 12px}
@@ -102,6 +114,33 @@
   .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px}
   .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
   .login{max-width:560px}
+  /* ===== Portada (sin sesión): logo grande y texto a la izquierda, cartillas a la derecha ===== */
+  [hidden]{display:none!important}
+  body.fuera .top{display:none}
+  body.fuera main{max-width:1240px;min-height:100vh;min-height:100dvh;display:flex;align-items:center;
+    padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+  .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(28px,5vw,88px);align-items:center;width:100%}
+  .hero-txt{color:#fff}
+  .hero-txt > *{animation:entra .7s cubic-bezier(.2,.8,.2,1) both}
+  .hero-logo{display:block;width:clamp(120px,13vw,200px);height:auto;border-radius:50%;box-shadow:0 12px 34px rgba(0,0,0,.28),0 0 0 6px rgba(255,255,255,.18)}
+  .hero h1{font-size:clamp(2.2rem,4.4vw,4.2rem);font-weight:800;line-height:1.06;letter-spacing:-.02em;margin:26px 0 14px;text-shadow:0 2px 14px rgba(0,0,0,.14);animation-delay:.08s}
+  .hero-txt p{font-size:clamp(1.02rem,1.4vw,1.3rem);margin:0;opacity:.95;max-width:30ch;animation-delay:.16s}
+  .hero .login{justify-self:end;width:100%;margin:0;border:0;border-radius:24px;padding:clamp(18px,2.2vw,28px);box-shadow:0 20px 50px rgba(0,30,60,.25)}
+  .hero .login .lb{font-size:1rem;color:var(--ink);font-weight:700;margin:0 0 4px}
+  @media (max-width: 900px){
+    .hero{grid-template-columns:1fr;gap:26px;text-align:center}
+    .hero-txt{display:flex;flex-direction:column;align-items:center}
+    .hero-txt p{max-width:34ch}
+    .hero .login{justify-self:center;max-width:600px}
+  }
+  @media (max-width: 600px){
+    body.fuera main{padding-top:calc(env(safe-area-inset-top) + 20px)}
+    .hero{gap:22px}
+    .hero-logo{width:112px}
+    .hero h1{font-size:clamp(2rem,8.6vw,2.5rem);margin:18px 0 10px}
+    .hero .login{padding:16px;border-radius:20px}
+  }
+  @media (prefers-reduced-motion: reduce){.hero-txt > *{animation:none}}
   /* Cartillas de entrada: foto + nombre, se comportan como botón */
   .fichas{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 4px}
   .ficha{position:relative;display:flex;flex-direction:column;padding:0;border:2px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden;cursor:pointer;text-align:center;
@@ -109,7 +148,7 @@
     animation:entra .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 110ms)}
   .ficha .foto{display:block;aspect-ratio:4/5;overflow:hidden;background:var(--field)}
   .ficha img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s cubic-bezier(.2,.8,.2,1),filter .3s}
-  .ficha .nom{display:block;font-weight:800;font-size:1.02rem;padding:9px 6px 0}
+  .ficha .nom{display:block;font-weight:800;font-size:1.05rem;padding:10px 6px 11px}
   .ficha .rol{display:block;color:var(--muted);font-size:.74rem;padding:1px 6px 10px}
   .ficha::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-120%);pointer-events:none}
   .ficha:hover,.ficha:focus-visible{transform:translateY(-6px);box-shadow:0 6px 12px rgba(0,0,0,.08),0 18px 34px rgba(11,13,15,.18);outline:none}
@@ -139,15 +178,21 @@
 
 <main>
   <!-- Entrada con PIN -->
-  <section class="card login" id="vLogin" hidden>
-    <h2 style="margin-bottom:2px">Bienvenido a tu panel de ventas</h2>
-    <p class="lb" style="margin-top:0">¿Quién eres?</p>
+  <section class="hero" id="vLogin" hidden>
+    <div class="hero-txt">
+      <img class="hero-logo" src="__LOGO__" alt="Luxury Skincar's" width="200" height="200">
+      <h1>Bienvenido a tu<br>panel de ventas</h1>
+      <p>Registra tus ventas del día de forma rápida y segura.</p>
+    </div>
+    <div class="card login">
+    <p class="lb">¿Quién eres?</p>
     <div class="fichas" id="vendSeg" role="group" aria-label="Elige quién eres"></div>
     <div id="pinBox" hidden>
     <label class="lb" for="pin" id="pinLb">Tu PIN</label>
     <input class="in pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="••••">
     <div class="aviso mal" id="loginMsg" hidden></div>
     <button class="go" id="entrar" type="button">Entrar</button>
+    </div>
     </div>
   </section>
 
@@ -241,7 +286,7 @@ function pintarLogin() {
   if (!$("vendSeg").children.length)   // se dibujan una vez (así la animación de entrada no se repite)
     $("vendSeg").innerHTML = [...VENDEDORAS, "Admin"].map((v, i) => `<button type="button" class="ficha" data-v="${v}" style="--i:${i}" aria-pressed="false">
       <span class="foto"><img src="img/${v.toLowerCase()}.webp" alt="" width="480" height="600"></span>
-      <span class="nom">${v}</span><span class="rol">${v === "Admin" ? "Administrador" : "Vendedora"}</span><span class="check" aria-hidden="true">✓</span></button>`).join("");
+      <span class="nom">${v}</span><span class="check" aria-hidden="true">✓</span></button>`).join("");
   [...$("vendSeg").children].forEach(b => { const on = b.dataset.v === elegida; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   $("vendSeg").classList.toggle("elegido", !!elegida);
   $("pinBox").hidden = !elegida;
@@ -280,6 +325,7 @@ $("salir").onclick = () => { sesion = null; try { localStorage.removeItem("venta
 
 function mostrar() {
   const dentro = !!sesion;
+  document.body.classList.toggle("fuera", !dentro);
   if (!dentro) { let adm = null; try { adm = localStorage.getItem("ventasAdmin"); } catch (e) {} if (adm) { location.replace("admin.html"); return; } }
   $("vLogin").hidden = dentro; $("vForm").hidden = !dentro; $("salir").hidden = !dentro;
   $("quien").textContent = dentro ? `Vendedora: ${sesion.v}` : "Luxury Skincar's";
