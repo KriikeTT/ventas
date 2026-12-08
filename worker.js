@@ -92,6 +92,8 @@ export default {
       const items = (Array.isArray(b.items) ? b.items : []).slice(0, 30).map(x => ({
         cod: String(x.cod || "").slice(0, 20), nombre: String(x.nombre || "").slice(0, 80),
         cant: Math.max(1, Math.min(50, parseInt(x.cant, 10) || 1)),
+        filas: String(x.filas || "").slice(0, 10),
+        precio: Math.round(Math.max(0, Math.min(20000, Number(x.precio) || 0)) * 100) / 100,   // precio unitario en soles
       })).filter(x => x.nombre);
       if (!items.length) return json({ error: "Agrega al menos un producto." }, 400);
       // "pisos" cuenta solo pisos; correlluvias y pisaderas van en items y se suman aparte en las páginas

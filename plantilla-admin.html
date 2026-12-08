@@ -15,7 +15,21 @@
     --accent:#0f9d47; --accent-soft:#e6f6ec; --accent-text:#0b6b31;
     --warn:#c0261b; --warn-soft:#fdecea; --pend:#8a5a00; --pend-soft:#fff3d6;
     --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(11,13,15,.08);
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600;
   }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; } }
+  :root[data-theme="dark"]{ --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; }
+  .graf{position:relative;margin-top:8px}
+  .graf svg{display:block;width:100%;height:auto;overflow:visible}
+  .graf .eje{fill:var(--muted);font-size:11px}
+  .graf .grid{stroke:var(--line);stroke-width:1}
+  .graf .cruz{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+  .tip{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:10px;padding:8px 10px;font-size:.82rem;min-width:190px;z-index:2}
+  .tip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+  .leyenda{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;margin-top:12px}
+  .leyenda i{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+  .sube{color:var(--accent-text);font-weight:600} .baja{color:var(--warn);font-weight:600}
+  details summary{cursor:pointer;margin-top:10px}
   @media (prefers-color-scheme: dark){
     :root:not([data-theme="light"]){
       --bg:#07090a; --card:#13171a; --ink:#eef2f5; --muted:#9aa4ad; --line:#2a3138; --field:#0f1215;
@@ -89,10 +103,20 @@
       <div id="pendientes"></div>
     </section>
 
+    <section class="card" id="dash">
+      <div class="fila" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Semana a semana <span class="muted">· últimas 12 semanas, ventas aprobadas</span></h2>
+        <div class="fila" id="dMetrica"><button class="btn on" data-m="monto">Monto S/</button><button class="btn" data-m="pisos">Pisos</button><button class="btn" data-m="ventas">Ventas</button></div>
+      </div>
+      <div class="stats" id="dKpi"></div>
+      <div class="leyenda" id="dLey"></div>
+      <div class="graf" id="dGraf"><div class="tip" id="dTip" hidden></div></div>
+      <details><summary class="muted">Ver tabla semana por semana</summary><div class="wrap"><table class="tabla" id="dTabla"></table></div></details>
+    </section>
+
     <section class="card">
       <div class="fila" style="margin-bottom:12px">
-        <div class="fila" id="rangos">
-          <button class="btn" data-r="hoy">Hoy</button><button class="btn" data-r="semana">Esta semana</button>
+        <div class="fila" id="rangos">          <button class="btn" data-r="hoy">Hoy</button><button class="btn" data-r="semana">Esta semana</button>
           <button class="btn on" data-r="mes">Este mes</button><button class="btn" data-r="mesAnt">Mes anterior</button>
         </div>
         <input class="in" type="date" id="desde" aria-label="Desde"> <input class="in" type="date" id="hasta" aria-label="Hasta">
@@ -115,7 +139,7 @@
     <section class="card">
       <h2>Ventas <span class="muted" id="nVentas"></span></h2>
       <div class="wrap"><table class="tabla">
-        <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Productos</th><th>Cantidad</th><th>Estado</th><th class="h-m"></th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Productos</th><th>Cantidad</th><th>Monto</th><th>Estado</th><th class="h-m"></th></tr></thead>
         <tbody id="tabla"></tbody>
       </table></div>
     </section>
@@ -176,6 +200,7 @@ async function cargar(inicial) {
     $("vend").innerHTML = `<option value="">Todas</option>` + r0.vendedoras.map(v => `<option>${esc(v)}</option>`).join("");
     if (!$("desde").value) { const [a, b] = rango("mes"); $("desde").value = a; $("hasta").value = b; }
     mostrar(true);
+    cargarSemanas().catch(() => {});
   }
   const qs = new URLSearchParams({ desde: $("desde").value, hasta: $("hasta").value, vendedora: $("vend").value });
   datos = await api("/api/admin/ventas?" + qs);
@@ -189,6 +214,11 @@ const hora = v => new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", 
 const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
 const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
 const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+/* Precios: pisos por filas; correlluvias y pisaderas con el precio guardado en la venta */
+const PRECIO_FILAS = { "2F": 360, "3F": 400 };
+const sol = n => "S/ " + (+n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const precioDe = x => x.precio != null && x.precio !== "" ? +x.precio || 0 : (PRECIO_FILAS[x.filas] || 0);
+const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0), 0);
 const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
 const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
 
@@ -196,7 +226,7 @@ function pintar() {
   const P = datos.pendientes;
   $("nPend").textContent = P.length; $("pendVacio").hidden = P.length > 0;
   $("pendientes").innerHTML = P.map(v => `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}
-      <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))}</small><br><small>${esc(v.nota || "")}</small></div>
+      <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))} · <b>${esc(sol(montoDe(v.items)))}</b></small><br><small>${esc(v.nota || "")}</small></div>
       <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
 
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
@@ -204,21 +234,21 @@ function pintar() {
   ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
   const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera")].filter(Boolean).map(s => " · " + s).join("");
   const T = cuenta(ap.flatMap(v => v.items));
-  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${T.piso} pisos</b><small>${ap.length} ventas aprobadas${extra(T)}</small></div>` +
-    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${c.piso} pisos</b><small>${o.n} ventas${extra(c)}</small></div>`; }).join("");
+  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(montoDe(ap.flatMap(v => v.items))))}</b><small>${T.piso} pisos · ${ap.length} ventas aprobadas${extra(T)}</small></div>` +
+    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(montoDe(o.it)))}</b><small>${c.piso} pisos · ${o.n} ventas${extra(c)}</small></div>`; }).join("");
 
   $("nVentas").textContent = `(${V.length})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoDe(v.items)))}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
     <td class="h-m">${v.estado === "aprobada" ? `<button class="btn no" data-id="${v.id}" data-e="rechazada" style="padding:4px 8px;font-size:.78rem">Anular</button>` : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
-    : `<tr><td colspan="7" class="muted">No hay ventas en estas fechas.</td></tr>`;
+    : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-id]"); if (!b) return;
   if (b.dataset.e === "rechazada" && !confirm(b.textContent === "Anular" ? "¿Anular esta venta? Dejará de contar en los reportes." : "¿Rechazar esta venta?")) return;
   b.disabled = true;
-  try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); }
+  try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); cargarSemanas().catch(() => {}); }
   catch (er) { alert(er.message); b.disabled = false; }
 });
 $("rangos").onclick = e => {
@@ -228,6 +258,98 @@ $("rangos").onclick = e => {
 };
 ["desde", "hasta"].forEach(id => $(id).onchange = () => { [...$("rangos").children].forEach(x => x.classList.remove("on")); cargar(); });
 $("vend").onchange = () => cargar();
+
+/* ===== Dashboard semana a semana (últimas 12 semanas, lunes a domingo) ===== */
+const COLORES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+let sem = null, metrica = "monto";
+const fmtM = (n, m) => m === "monto" ? sol(n) : String(n);
+const corto = (n, m) => m === "monto" ? "S/ " + (n >= 1000 ? (n / 1000).toLocaleString("es-PE", { maximumFractionDigits: 1 }) + "k" : Math.round(n)) : String(Math.round(n));
+const cambio = (a, b) => {
+  if (!b) return a ? { t: "nuevo", c: "sube", s: "▲" } : { t: "sin ventas", c: "", s: "=" };
+  const p = (a - b) / b * 100;
+  return Math.abs(p) < 0.5 ? { t: "igual", c: "", s: "=" } : { t: (p > 0 ? "+" : "") + p.toFixed(0) + "%", c: p > 0 ? "sube" : "baja", s: p > 0 ? "▲" : "▼" };
+};
+const escala = max => { const p = Math.pow(10, Math.floor(Math.log10(max / 4))), r = max / 4 / p; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10) * p; };
+async function cargarSemanas() {
+  const l0 = lunes(hoy), ini = sumar(l0, -77), fin = sumar(l0, 6);
+  const r = await api("/api/admin/ventas?" + new URLSearchParams({ desde: ini, hasta: fin }));
+  const ws = Array.from({ length: 12 }, (_, k) => sumar(ini, 7 * k));
+  const series = ["Total", ...r.vendedoras].slice(0, COLORES.length);
+  const val = Object.fromEntries(series.map(s => [s, ws.map(() => ({ monto: 0, pisos: 0, ventas: 0 }))]));
+  // semana pasada solo hasta el mismo día de la semana que hoy, para comparar parejo con la semana en curso
+  const dia = (deIso(hoy).getUTCDay() + 6) % 7, corte = sumar(ws[10], dia);
+  const parc = Object.fromEntries(series.map(s => [s, { monto: 0, pisos: 0, ventas: 0 }]));
+  r.ventas.forEach(v => {
+    if (v.estado !== "aprobada") return;
+    const it = JSON.parse(v.items || "[]"), k = ws.indexOf(lunes(v.fecha)); if (k < 0) return;
+    const m = montoDe(it), p = cuenta(it).piso;
+    ["Total", v.vendedora].forEach(s => {
+      const o = val[s] && val[s][k]; if (o) { o.monto += m; o.pisos += p; o.ventas++; }
+      const q = k === 10 && v.fecha <= corte && parc[s]; if (q) { q.monto += m; q.pisos += p; q.ventas++; }
+    });
+  });
+  sem = { ws, series, val, parc, dia }; pintarSemanas();
+}
+function pintarSemanas() {
+  if (!sem || $("vPanel").hidden) return;
+  const { ws, series, val, parc, dia } = sem, m = metrica, n = ws.length, Y = s => val[s].map(o => o[m]);
+  const DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+  const hasta = dia === 0 ? "el lunes" : dia === 6 ? "la semana completa" : `lunes a ${DIAS[dia]}`;
+  $("dKpi").innerHTML = series.map(s => {
+    const y = Y(s), a = parc[s][m], c = cambio(y[n - 1], a), c2 = cambio(y[n - 2], y[n - 3]);
+    return `<div class="stat"><small>${esc(s)} · esta semana (en curso)</small><b>${esc(fmtM(y[n - 1], m))}</b>` +
+      `<small><span class="${c.c}">${c.s} ${esc(c.t)}</span> vs ${esc(hasta)} de la semana pasada (${esc(fmtM(a, m))})</small>` +
+      `<br><small>Semana pasada completa: ${esc(fmtM(y[n - 2], m))} <span class="${c2.c}">${c2.s} ${esc(c2.t)}</span> vs la anterior</small></div>`;
+  }).join("");
+  $("dLey").innerHTML = series.map((s, i) => `<span><i style="background:${COLORES[i]}"></i>${esc(s)}</span>`).join("");
+
+  const W = Math.max(320, $("dGraf").clientWidth), H = 260, ml = 62, mr = 66, mt = 14, mb = 30;
+  const max = Math.max(1, ...series.flatMap(Y));
+  let paso = escala(max); if (m !== "monto") paso = Math.max(1, Math.round(paso));
+  const tope = Math.ceil(max / paso) * paso;
+  const x = k => ml + (W - ml - mr) * k / (n - 1), y = v => mt + (H - mt - mb) * (1 - v / tope);
+  let g = "";
+  for (let v = 0; v <= tope + 1e-9; v += paso) g += `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text class="eje" x="${ml - 8}" y="${y(v) + 4}" text-anchor="end">${esc(corto(v, m))}</text>`;
+  const cada = W < 560 ? 2 : 1;
+  ws.forEach((w, k) => { if ((n - 1 - k) % cada === 0) g += `<text class="eje" x="${x(k)}" y="${H - 10}" text-anchor="middle">${esc(ddmm(w).slice(0, 5))}</text>`; });
+  series.map((s, i) => i).reverse().forEach(i => {   // "Total" queda encima
+    const yy = Y(series[i]);
+    g += `<polyline fill="none" stroke="${COLORES[i]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${yy.slice(0, -1).map((v, k) => x(k) + "," + y(v)).join(" ")}"/>`;
+    g += `<line stroke="${COLORES[i]}" stroke-width="2" stroke-dasharray="4 4" x1="${x(n - 2)}" y1="${y(yy[n - 2])}" x2="${x(n - 1)}" y2="${y(yy[n - 1])}"/>`;   // semana en curso: punteada
+    g += yy.map((v, k) => `<circle cx="${x(k)}" cy="${y(v)}" r="4" fill="${COLORES[i]}" stroke="var(--card)" stroke-width="2"/>`).join("");
+  });
+  const lab = series.map((s, i) => ({ s, y: y(Y(s)[n - 1]) })).sort((a, b) => a.y - b.y);
+  lab.forEach((l, j) => { if (j && l.y - lab[j - 1].y < 14) l.y = lab[j - 1].y + 14; });
+  for (let j = lab.length - 1, tope2 = H - mb - 8; j >= 0; j--) { if (lab[j].y > tope2) lab[j].y = tope2; tope2 = lab[j].y - 14; }   // sin pisar el eje de fechas
+  lab.forEach(l => g += `<text x="${W - mr + 10}" y="${l.y + 4}" font-size="12" fill="var(--ink)">${esc(l.s)}</text>`);
+  g += `<line id="dCruz" class="cruz" x1="0" x2="0" y1="${mt}" y2="${H - mb}" visibility="hidden"/><rect id="dHit" x="${ml - 12}" y="0" width="${W - ml - mr + 24}" height="${H}" fill="transparent"/>`;
+  const viejo = $("dGraf").querySelector("svg"); if (viejo) viejo.remove();
+  $("dGraf").insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ventas por semana de las últimas 12 semanas">${g}</svg>`);
+
+  const hit = $("dHit"), cruz = $("dCruz"), tip = $("dTip");
+  const mover = ev => {
+    const r = hit.ownerSVGElement.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const k = Math.max(0, Math.min(n - 1, Math.round((px - ml) / ((W - ml - mr) / (n - 1)))));
+    cruz.setAttribute("x1", x(k)); cruz.setAttribute("x2", x(k)); cruz.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>Semana ${esc(ddmm(ws[k]).slice(0, 5))} al ${esc(ddmm(sumar(ws[k], 6)).slice(0, 5))}</b>${k === n - 1 ? ' <span class="muted">(en curso)</span>' : ""}` +
+      series.map((s, i) => { const yy = Y(s), c = k ? cambio(yy[k], yy[k - 1]) : null;
+        return `<div><i style="background:${COLORES[i]}"></i>${esc(s)}: <b>${esc(fmtM(yy[k], m))}</b>${c ? ` <span class="${c.c}">${c.s} ${esc(c.t)}</span>` : ""}</div>`; }).join("");
+    tip.hidden = false;
+    const izq = x(k) * r.width / W;
+    tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, izq > r.width / 2 ? izq - tip.offsetWidth - 12 : izq + 12)) + "px";
+  };
+  hit.onmousemove = mover; hit.onclick = mover;
+  hit.onmouseleave = () => { tip.hidden = true; cruz.setAttribute("visibility", "hidden"); };
+
+  $("dTabla").innerHTML = `<thead><tr><th>Semana (desde el lunes)</th>${series.map(s => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>` +
+    ws.map((w, k) => `<tr><td>${esc(ddmm(w))}${k === n - 1 ? " (en curso)" : ""}</td>${series.map(s => { const yy = Y(s), c = k ? cambio(yy[k], yy[k - 1]) : null;
+      return `<td>${esc(fmtM(yy[k], m))}${c ? ` <span class="${c.c}">${c.s} ${esc(c.t)}</span>` : ""}</td>`; }).join("")}</tr>`).reverse().join("") + "</tbody>";
+}
+$("dMetrica").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  metrica = b.dataset.m; [...$("dMetrica").children].forEach(x => x.classList.toggle("on", x === b)); pintarSemanas();
+};
+addEventListener("resize", () => { clearTimeout(window._rs); window._rs = setTimeout(pintarSemanas, 150); });
 
 /* ===== Excel (CSV) ===== */
 function bajar(nombre, filas) {
@@ -241,16 +363,16 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   const t = b.dataset.x, V = datos.ventas, vend = $("vend").value || "todas";
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
-    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, v.estado, v.nota || ""])));
+    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
+    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""])));
     return bajar(`ventas_detalle_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
   const g = {};
   V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera]); });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Monto (S/)"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, montoDe(g[k].it).toFixed(2)]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 
