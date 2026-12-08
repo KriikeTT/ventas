@@ -93,8 +93,10 @@ export default {
         cod: String(x.cod || "").slice(0, 20), nombre: String(x.nombre || "").slice(0, 80),
         cant: Math.max(1, Math.min(50, parseInt(x.cant, 10) || 1)),
       })).filter(x => x.nombre);
-      if (!items.length) return json({ error: "Agrega al menos un modelo." }, 400);
-      const pisos = items.reduce((s, x) => s + x.cant, 0);
+      if (!items.length) return json({ error: "Agrega al menos un producto." }, 400);
+      // "pisos" cuenta solo pisos; correlluvias y pisaderas van en items y se suman aparte en las páginas
+      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+      const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
 
       const previa = await env.DB.prepare("SELECT vendedora, fecha FROM ventas WHERE clave = ? AND estado != 'rechazada' ORDER BY id LIMIT 1").bind(clave).first();
       const estado = previa ? "pendiente" : "aprobada";

@@ -115,7 +115,7 @@
     <section class="card">
       <h2>Ventas <span class="muted" id="nVentas"></span></h2>
       <div class="wrap"><table class="tabla">
-        <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Modelos</th><th>Pisos</th><th>Estado</th><th class="h-m"></th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Productos</th><th>Cantidad</th><th>Estado</th><th class="h-m"></th></tr></thead>
         <tbody id="tabla"></tbody>
       </table></div>
     </section>
@@ -185,24 +185,31 @@ async function cargar(inicial) {
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
 const hora = v => new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
+/* Productos: pisos, correlluvias (juegos) y pisaderas se cuentan por separado */
+const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
+const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
+const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
 const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
 
 function pintar() {
   const P = datos.pendientes;
   $("nPend").textContent = P.length; $("pendVacio").hidden = P.length > 0;
   $("pendientes").innerHTML = P.map(v => `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}
-      <br><small>${esc(modTxt(v))} · ${v.pisos} pisos</small><br><small>${esc(v.nota || "")}</small></div>
+      <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))}</small><br><small>${esc(v.nota || "")}</small></div>
       <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
 
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
   const porV = {};
-  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, p: 0 }; o.n++; o.p += v.pisos; });
-  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${ap.reduce((s, v) => s + v.pisos, 0)} pisos</b><small>${ap.length} ventas aprobadas</small></div>` +
-    Object.entries(porV).sort().map(([k, o]) => `<div class="stat"><small>${esc(k)}</small><b>${o.p} pisos</b><small>${o.n} ventas</small></div>`).join("");
+  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
+  const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera")].filter(Boolean).map(s => " · " + s).join("");
+  const T = cuenta(ap.flatMap(v => v.items));
+  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${T.piso} pisos</b><small>${ap.length} ventas aprobadas${extra(T)}</small></div>` +
+    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${c.piso} pisos</b><small>${o.n} ventas${extra(c)}</small></div>`; }).join("");
 
   $("nVentas").textContent = `(${V.length})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${v.pisos}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
     <td class="h-m">${v.estado === "aprobada" ? `<button class="btn no" data-id="${v.id}" data-e="rechazada" style="padding:4px 8px;font-size:.78rem">Anular</button>` : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="7" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
@@ -234,16 +241,16 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   const t = b.dataset.x, V = datos.ventas, vend = $("vend").value || "todas";
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
-    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Modelo", "Código", "Pisos", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, x.cod, x.cant, v.estado, v.nota || ""])));
+    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Estado", "Nota"]];
+    V.slice().reverse().forEach(v => v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, v.estado, v.nota || ""])));
     return bajar(`ventas_detalle_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
   const g = {};
-  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, p: 0 }; o.n++; o.p += v.pisos; });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); f.push([etiqueta(p), vd, g[k].n, g[k].p]); });
+  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [] }; o.n++; o.it.push(...v.items); });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 

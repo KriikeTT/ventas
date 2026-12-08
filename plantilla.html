@@ -135,21 +135,21 @@
       </div>
       <div class="aviso" id="cliMsg" hidden></div>
 
-      <label class="lb" for="q">Modelos vendidos</label>
+      <label class="lb" for="q">Productos vendidos</label>
       <div class="busca">
-        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca por nombre o código: yaris, 535…" role="combobox" aria-expanded="false" aria-controls="sug">
+        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca: yaris, 535, correlluvia, pisadera…" role="combobox" aria-expanded="false" aria-controls="sug">
         <ul class="sug" id="sug" role="listbox" hidden></ul>
       </div>
       <ul class="items" id="items"></ul>
-      <div class="vacio" id="itemsVacio">Aún no agregas modelos.</div>
-      <div class="total"><span>Total de pisos</span><span id="total">0</span></div>
+      <div class="vacio" id="itemsVacio">Aún no agregas productos.</div>
+      <div class="total"><span>Total</span><span id="total">0 pisos</span></div>
       <div class="aviso" id="msg" hidden></div>
       <button class="go" id="guardar" type="button">Guardar venta</button>
     </div>
 
     <div class="card">
       <h2 id="hoyTit">Tus ventas de hoy</h2>
-      <div class="resumen"><div><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div></div>
+      <div class="resumen"><div><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div></div>
       <ul class="hoy" id="hoy"></ul>
     </div>
   </section>
@@ -159,12 +159,17 @@
 const API = "__API__";
 const DATA = __DATOS__;
 const VENDEDORAS = ["Naye", "Bri"];
+/* Productos: pisos, correlluvias (juegos) y pisaderas se cuentan por separado */
+const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
+const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
+const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
 
 /* ===== Modelos (mismo formato que la web del almacén) ===== */
 const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const titulo = s => s.toLowerCase().replace(/(^|[\s\/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
-  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
+  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
 const normCod = c => { const m = N(c).match(/\b(CM|BK)-\s*([A-Z]*\d+)/); return m ? m[1] + "-" + m[2] : ""; };
 const limpiaVeh = v => v.replace(/\s+(2F|3F)\b/gi, " ").replace(/\bTODAS LAS \w+/gi, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
   .replace(/\b(19|20)\d\d\s*(\+|(-|al)\s*(19|20)\d\d)?/gi, " ").replace(/\s+/g, " ").trim();
@@ -176,7 +181,8 @@ const anioCorto = a => {
 const MODELOS = DATA.modelos.map(([veh, filas, cod, anio, est]) => {
   const v = titulo(limpiaVeh(veh)), c = anioCorto(anio);
   const nombre = c ? `${v} ${c}` : v;
-  return { nombre, filas, cod: normCod(cod), anio, est: N(est), n: N(`${nombre} ${normCod(cod)} ${anio} ${filas}`) };
+  const cat = catDe(veh), cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
+  return { nombre, filas, cod: cd, anio, est: N(est), cat, n: N(`${nombre} ${cd} ${anio} ${filas}`) };
 });
 
 /* ===== Estado ===== */
@@ -280,7 +286,7 @@ function sugerir() {
 function agregar(m) {
   const id = (m.cod || "") + "|" + m.nombre;
   const ya = items.find(x => x.id === id);
-  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, cant: 1 });
+  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre, cant: 1 });
   $("q").value = ""; $("sug").hidden = true; pintarItems(); aviso($("msg"), "", "");
 }
 $("q").addEventListener("input", sugerir);
@@ -296,11 +302,11 @@ $("sug").addEventListener("click", e => { const b = e.target.closest("button"); 
 $("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 150));
 
 function pintarItems() {
-  $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas].filter(Boolean).join(" · ") || "Modelo escrito a mano")}</small></div>
+  $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small></div>
     <div class="cant"><button type="button" data-k="${k}" data-d="-1" aria-label="Quitar uno">−</button><span>${x.cant}</span><button type="button" data-k="${k}" data-d="1" aria-label="Sumar uno">+</button></div>
-    <button class="quitar" type="button" data-k="${k}" data-x="1" aria-label="Quitar modelo">×</button></li>`).join("");
+    <button class="quitar" type="button" data-k="${k}" data-x="1" aria-label="Quitar producto">×</button></li>`).join("");
   $("itemsVacio").hidden = items.length > 0;
-  $("total").textContent = items.reduce((s, x) => s + x.cant, 0);
+  $("total").textContent = resumenTxt(cuenta(items));
 }
 $("items").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -315,12 +321,12 @@ $("guardar").onclick = async () => {
   if (guardando) return;
   const c = clienteValido();
   if (!c) return aviso($("msg"), "mal", tipo === "celular" ? "Escribe el celular del cliente (9 dígitos)." : "Escribe el usuario del cliente.");
-  if (!items.length) return aviso($("msg"), "mal", "Agrega al menos un modelo.");
+  if (!items.length) return aviso($("msg"), "mal", "Agrega al menos un producto.");
   guardando = true; $("guardar").disabled = true; aviso($("msg"), "", "");
   try {
     const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, cant: x.cant })) }) });
     if (r.estado === "pendiente") aviso($("msg"), "pend", `Guardada como pendiente: ${r.nota}. El administrador la tiene que aprobar.`);
-    else aviso($("msg"), "ok", `Venta guardada: ${r.pisos} piso${r.pisos === 1 ? "" : "s"}.`);
+    else aviso($("msg"), "ok", `Venta guardada: ${resumenTxt(cuenta(items))}.`);
     items = []; pintarItems(); $("cliente").value = ""; aviso($("cliMsg"), "", "");
     cargarHoy();
   } catch (e) {
@@ -337,11 +343,12 @@ async function cargarHoy() {
     const validas = vs.filter(v => v.estado === "aprobada");
     $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
     $("nVentas").textContent = validas.length;
-    $("nPisos").textContent = validas.reduce((s, v) => s + v.pisos, 0);
+    const tot = cuenta(validas.flatMap(v => v.items));
+    $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera;
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
       return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}
-        <small>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${v.pisos} piso${v.pisos === 1 ? "" : "s"}</div></li>`;
+        <small>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${esc(resumenTxt(cuenta(v.items)))}</div></li>`;
     }).join("") : `<li><div class="q"><small>Todavía no registras ventas hoy.</small></div></li>`;
   } catch (e) {
     if (e.status === 401) $("salir").click();
