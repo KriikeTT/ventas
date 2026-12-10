@@ -164,6 +164,17 @@
       <div class="stats" id="stats"></div>
     </section>
 
+    <section class="card" id="descDash">
+      <h2>Descuentos por vendedora <span class="muted" id="descRango"></span></h2>
+      <div class="stats" id="descKpi"></div>
+      <div class="leyenda" id="descLey"></div>
+      <div class="graf" id="descGraf"><div class="tip" id="descTip" hidden></div></div>
+      <div class="muted" id="descVacio" hidden>No hay ventas con descuento en estas fechas.</div>
+      <details id="descDet"><summary class="muted">Ver ventas con descuento (<span id="descN">0</span>)</summary>
+        <div class="wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Productos</th><th>Precio lista</th><th>Descuento</th><th>% desc.</th><th>Cobrado</th></tr></thead><tbody id="descTabla"></tbody></table></div>
+      </details>
+    </section>
+
     <section class="card">
       <h2>Descargar en Excel</h2>
       <div class="fila">
@@ -171,6 +182,7 @@
         <button class="btn" data-x="dia">Resumen diario</button>
         <button class="btn" data-x="semana">Resumen semanal</button>
         <button class="btn" data-x="mes">Resumen mensual</button>
+        <button class="btn" data-x="descuentos">Descuentos</button>
       </div>
       <p class="muted" style="margin:10px 0 0">Usa las fechas y la vendedora elegidas arriba. Los resúmenes cuentan solo ventas aprobadas.</p>
     </section>
@@ -271,6 +283,7 @@ function pintar() {
       <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))} · <b>${esc(sol(montoVenta(v)))}</b>${esc(descTxt(v))}</small><br><small>${esc(v.nota || "")}</small></div>
       <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
   pintarAnulaciones();
+  pintarDescuentos();
 
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
   const porV = {};
@@ -464,6 +477,61 @@ $("dMetrica").onclick = e => {
 };
 addEventListener("resize", () => { clearTimeout(window._rs); window._rs = setTimeout(pintarSemanas, 150); });
 
+/* ===== Dashboard de descuentos por vendedora (mismas fechas y vendedora elegidas; solo ventas aprobadas) ===== */
+const pct = (a, b) => b ? (a / b * 100).toLocaleString("es-PE", { maximumFractionDigits: 1 }) + "%" : "0%";
+function pintarDescuentos() {
+  const vends = datos.vendedoras || [];
+  const colorV = v => COLORES[(vends.indexOf(v) + 1) % COLORES.length] || COLORES[1];   // mismos colores que "Semana a semana"
+  const ap = datos.ventas.filter(v => v.estado === "aprobada"), con = ap.filter(v => +v.descuento > 0);
+  const desde = $("desde").value, hasta = $("hasta").value;
+  $("descRango").textContent = `· ${ddmm(desde)} al ${ddmm(hasta)}, ventas aprobadas`;
+  // KPIs: total y una tarjeta por vendedora
+  const kpi = (titulo, lista, color) => {
+    const c = lista.filter(v => +v.descuento > 0), d = c.reduce((s, v) => s + +v.descuento, 0), lst = lista.reduce((s, v) => s + montoDe(v.items), 0);
+    return `<div class="stat"${color ? ` style="border-top:4px solid ${color}"` : ""}><small>${esc(titulo)} · descuentos</small><b>${esc(sol(d))}</b>
+      <small>${c.length} de ${pl(lista.length, "venta")} con descuento (${pct(c.length, lista.length)})</small><br>
+      <small>${pct(d, lst)} de lo vendido a precio lista${c.length ? ` · promedio ${esc(sol(d / c.length))}` : ""}</small></div>`;
+  };
+  const enFiltro = $("vend").value ? [$("vend").value] : vends;
+  $("descKpi").innerHTML = ($("vend").value ? "" : kpi("Total", ap)) + enFiltro.map(v => kpi(v, ap.filter(x => x.vendedora === v), colorV(v))).join("");
+  $("descLey").innerHTML = enFiltro.map(v => `<span><i style="background:${colorV(v)};height:10px;width:10px;border-radius:3px"></i>${esc(v)}</span>`).join("");
+  // Barras por día (o por semana si el rango es largo), apiladas por vendedora
+  const dias = Math.round((deIso(hasta) - deIso(desde)) / 864e5) + 1, porSem = dias > 62;
+  const periodos = []; for (let k = porSem ? lunes(desde) : desde; k <= hasta && periodos.length < 120; k = sumar(k, porSem ? 7 : 1)) periodos.push(k);
+  const val = {}; con.forEach(v => { const k = porSem ? lunes(v.fecha) : v.fecha; (val[k] = val[k] || {})[v.vendedora] = (val[k][v.vendedora] || 0) + +v.descuento; });
+  $("descVacio").hidden = con.length > 0; $("descGraf").hidden = !con.length; $("descLey").hidden = !con.length; $("descDet").hidden = !con.length;
+  if (con.length) {
+    const W = Math.max(320, $("descGraf").clientWidth || 700), H = 220, m = { l: 58, r: 8, t: 10, b: 26 };
+    const tot = k => enFiltro.reduce((s, v) => s + ((val[k] || {})[v] || 0), 0);
+    const max = Math.max(...periodos.map(tot), 1), paso = Math.pow(10, Math.floor(Math.log10(max))), tope = Math.ceil(max / paso) * paso;
+    const bw = (W - m.l - m.r) / periodos.length, y = n => m.t + (H - m.t - m.b) * (1 - n / tope);
+    let g = "";
+    for (let i = 0; i <= 4; i++) { const n = tope * i / 4; g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(n)}" y2="${y(n)}"/><text class="eje" x="${m.l - 6}" y="${y(n) + 4}" text-anchor="end">${esc(n >= 1000 ? (n / 1000).toLocaleString("es-PE") + "k" : n.toLocaleString("es-PE"))}</text>`; }
+    const cadaEt = Math.ceil(periodos.length / Math.max(1, Math.floor((W - m.l) / 56)));
+    periodos.forEach((k, i) => {
+      let base = 0; const x = m.l + i * bw + bw * .15, w = Math.max(2, bw * .7);
+      enFiltro.forEach(v => { const n = (val[k] || {})[v] || 0; if (!n) return; g += `<rect x="${x}" y="${y(base + n)}" width="${w}" height="${y(base) - y(base + n)}" rx="${Math.min(3, w / 3)}" fill="${colorV(v)}"/>`; base += n; });
+      g += `<rect class="zona" data-k="${k}" x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent"/>`;
+      if (i % cadaEt === 0) g += `<text class="eje" x="${m.l + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(ddmm(k).slice(0, 5))}</text>`;
+    });
+    $("descGraf").querySelector("svg")?.remove();
+    $("descGraf").insertAdjacentHTML("beforeend", `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Descuentos por ${porSem ? "semana" : "día"} y vendedora">${g}</svg>`);
+    const tip = $("descTip"), svg = $("descGraf").querySelector("svg");
+    const ver = e => {
+      const z = e.target.closest(".zona"); if (!z) { tip.hidden = true; return; }
+      const k = z.dataset.k, cnt = v => con.filter(x => x.vendedora === v && (porSem ? lunes(x.fecha) : x.fecha) === k).length;
+      tip.innerHTML = `<b>${porSem ? `Semana del ${esc(ddmm(k))}` : esc(ddmm(k))}</b>` + enFiltro.map(v => `<div><i style="background:${colorV(v)}"></i>${esc(v)}: <b>${esc(sol((val[k] || {})[v] || 0))}</b> <span class="muted">(${pl(cnt(v), "venta")})</span></div>`).join("");
+      tip.hidden = false;
+      const r = $("descGraf").getBoundingClientRect(), zx = z.getBoundingClientRect().left - r.left;
+      tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, zx - tip.offsetWidth / 2)) + "px"; tip.style.top = "-8px";
+    };
+    svg.onmousemove = ver; svg.onclick = ver; svg.onmouseleave = () => tip.hidden = true;
+  }
+  $("descN").textContent = con.length;
+  $("descTabla").innerHTML = con.map(v => { const lst = montoDe(v.items); return `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td><i style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;background:${colorV(v.vendedora)}"></i>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td><td>${esc(modTxt(v))}</td>
+    <td style="white-space:nowrap">${esc(sol(lst))}</td><td style="white-space:nowrap" class="baja">−${esc(sol(v.descuento))}</td><td>${pct(+v.descuento, lst)}</td><td style="white-space:nowrap"><b>${esc(sol(montoVenta(v)))}</b></td></tr>`; }).join("");
+}
+addEventListener("resize", () => { clearTimeout(window._rd); window._rd = setTimeout(() => datos && pintarDescuentos(), 150); });
 /* ===== Excel (CSV) ===== */
 function bajar(nombre, filas) {
   const csv = "﻿" + filas.map(f => f.map(c => { const s = String(c ?? ""); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
@@ -481,6 +549,11 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
       if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
     });
     return bajar(`ventas_detalle_${suf}`, f);
+  }
+  if (t === "descuentos") {
+    const f = [["Fecha", "Hora", "Vendedora", "Cliente", "Productos", "Precio lista (S/)", "Descuento (S/)", "% descuento", "Monto cobrado (S/)"]];
+    V.filter(v => v.estado === "aprobada" && +v.descuento > 0).slice().reverse().forEach(v => { const lst = montoDe(v.items); f.push([ddmm(v.fecha), hora(v), v.vendedora, cliTxt(v), modTxt(v), lst.toFixed(2), (+v.descuento).toFixed(2), lst ? (v.descuento / lst * 100).toFixed(1) : "0", montoVenta(v).toFixed(2)]); });
+    return bajar(`ventas_descuentos_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
