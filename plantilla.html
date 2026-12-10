@@ -93,6 +93,12 @@
   .quitar{border:0;background:none;color:var(--muted);font-size:1.3rem;width:32px;height:38px;cursor:pointer;flex:none}
   .vacio{color:var(--muted);font-size:.9rem;padding:8px 0 0}
   .precio{width:96px;padding:4px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--field);margin-top:4px}
+  .modp{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:.84rem;font-weight:600;cursor:pointer;width:max-content}
+  .modp input{width:18px;height:18px;accent-color:var(--accent);margin:0}
+  .modbox{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:.86rem}
+  .modbox .precio{margin-top:0}
+  .modbox small{flex-basis:100%}
+  .items .nuevo{color:var(--accent-text)}
   .resumen .ancho{grid-column:1/-1}
   .desc{display:flex;align-items:center;gap:10px;margin-top:12px;font-weight:600;font-size:.95rem;cursor:pointer}
   .desc input{width:20px;height:20px;accent-color:var(--accent)}
@@ -425,7 +431,9 @@ function sugerir() {
 function agregar(m) {
   const id = (m.cod || "") + "|" + m.nombre;
   const ya = items.find(x => x.id === id);
-  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre, precio: m.libre ? "" : m.precio, cant: 1 });
+  // orig = precio original (2F S/360, 3F S/400 o columna PRECIO); con "Modificar precio" solo se puede subir
+  const orig = m.libre ? 0 : (+m.precio || PRECIO_FILAS[m.filas] || 0);
+  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre || !orig, orig, mod: false, precio: orig || "", cant: 1 });
   $("q").value = ""; $("sug").hidden = true; pintarItems(); aviso($("msg"), "", "");
 }
 $("q").addEventListener("input", sugerir);
@@ -441,7 +449,8 @@ $("sug").addEventListener("click", e => { const b = e.target.closest("button"); 
 $("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 150));
 
 function pintarItems() {
-  $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small>${x.libre ? `<br><input class="precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio S/" data-p="${k}" value="${esc(x.precio)}" aria-label="Precio de ${esc(x.nombre)}">` : `<small> · ${esc(sol(x.precio))}${x.cant > 1 ? " c/u" : ""}</small>`}</div>
+  $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small>${x.libre ? `<br><input class="precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio S/" data-p="${k}" value="${esc(x.precio)}" aria-label="Precio de ${esc(x.nombre)}">` : `<small> · ${x.mod ? `<s>${esc(sol(x.orig))}</s> → <b class="nuevo">${esc(sol(precioDe(x)))}</b>` : esc(sol(x.orig))}${x.cant > 1 ? " c/u" : ""}</small>
+      <label class="modp"><input type="checkbox" data-m="${k}"${x.mod ? " checked" : ""}> Modificar precio</label>${x.mod ? `<div class="modbox">Nuevo precio S/ <input class="precio" type="number" inputmode="decimal" min="${x.orig}" step="0.01" data-p="${k}" value="${esc(x.precio)}" aria-label="Nuevo precio de ${esc(x.nombre)}"><small>Debe ser mayor a ${esc(sol(x.orig))}</small></div>` : ""}`}</div>
     <div class="cant"><button type="button" data-k="${k}" data-d="-1" aria-label="Quitar uno">−</button><span>${x.cant}</span><button type="button" data-k="${k}" data-d="1" aria-label="Sumar uno">+</button></div>
     <button class="quitar" type="button" data-k="${k}" data-x="1" aria-label="Quitar producto">×</button></li>`).join("");
   $("itemsVacio").hidden = items.length > 0;
@@ -457,6 +466,28 @@ const descDe = () => $("tieneDesc").checked ? Math.max(0, Math.round((+$("desc")
 $("tieneDesc").onchange = () => { $("descBox").hidden = !$("tieneDesc").checked; if ($("tieneDesc").checked) $("desc").focus(); pintarTotal(); };
 $("desc").oninput = pintarTotal;
 $("items").oninput = e => { const p = e.target.dataset.p; if (p != null) { items[+p].precio = e.target.value; pintarTotal(); } };
+// "Modificar precio": sí → escribe un precio mayor al original; no → vuelve al precio original
+$("items").addEventListener("change", async e => {
+  const t = e.target;
+  if (t.dataset.m != null) {
+    const x = items[+t.dataset.m]; x.mod = t.checked; x.precio = x.orig; pintarItems();
+    if (x.mod) { const inp = $("items").querySelector(`[data-p="${t.dataset.m}"]`); inp.focus(); inp.select(); }
+    return;
+  }
+  if (t.dataset.p == null) return;
+  const x = items[+t.dataset.p];
+  if (!x.mod || t.value === "" || +t.value >= x.orig) { pintarItems(); return; }
+  await precioMenor(x);
+});
+async function precioMenor(x) {
+  await dialogo({
+    titulo: "⚠️ No se puede bajar el precio",
+    html: `<p>El precio de <b>${esc(x.nombre)}</b> no puede ser menor al precio original de <b>${esc(sol(x.orig))}</b>.</p><p>Solo se puede modificar a un <b>precio mayor</b>. Si el cliente tiene un precio especial, usa “¿Tiene descuento?”.</p>`,
+    botones: [{ texto: "Entendido", valor: "ok", clase: "prim" }],
+  });
+  x.precio = x.orig; pintarItems();
+  const inp = $("items").querySelector(`[data-p="${items.indexOf(x)}"]`); if (inp) { inp.focus(); inp.select(); }
+}
 $("items").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   const k = +b.dataset.k;
@@ -553,6 +584,10 @@ $("guardar").onclick = async () => {
   if (!items.length) return aviso($("msg"), "mal", "Agrega al menos un producto.");
   const sinPrecio = items.find(x => !(precioDe(x) > 0));
   if (sinPrecio) return aviso($("msg"), "mal", `Escribe el precio de “${sinPrecio.nombre}”.`);
+  const menor = items.find(x => x.mod && precioDe(x) < x.orig);
+  if (menor) return precioMenor(menor);
+  const igual = items.find(x => x.mod && !(precioDe(x) > x.orig));
+  if (igual) return aviso($("msg"), "mal", `El nuevo precio de “${igual.nombre}” debe ser mayor a ${sol(igual.orig)}, o desmarca “Modificar precio”.`);
   const descuento = descDe();
   if ($("tieneDesc").checked && !(descuento > 0)) return aviso($("msg"), "mal", "Escribe el monto del descuento o desmarca “¿Tiene descuento?”.");
   if (descuento > montoDe(items)) return aviso($("msg"), "mal", "El descuento no puede ser mayor que el subtotal.");
