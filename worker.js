@@ -52,6 +52,53 @@ function claveCliente(tipo, valor) {
   return u.length >= 2 ? "usr:" + u : "";
 }
 
+/* ===== Precios originales =====
+   La lista sale de MODELOS.xlsx (construir.ps1 publica catalogo.json junto a la página).
+   Los nombres se arman igual que en plantilla.html, para reconocer el producto que eligió la vendedora.
+   Regla: el precio puede subir ("Modificar precio"), nunca bajar del original. */
+const CATALOGO_URL = "https://ventas.luxuryskincars.com/catalogo.json";
+const PRECIO_FILAS = { "2F": 360, "3F": 400 };
+const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+const titulo = s => s.toLowerCase().replace(/(^|[\s\/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
+  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
+const normCod = c => { const m = N(c).match(/\b(CM|BK)-\s*([A-Z]*\d+)/); return m ? m[1] + "-" + m[2] : ""; };
+const limpiaVeh = v => v.replace(/\s+(2F|3F)\b/gi, " ").replace(/\bTODAS LAS \w+/gi, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
+  .replace(/\b(19|20)\d\d\s*(\+|(-|al)\s*(19|20)\d\d)?/gi, " ").replace(/\s+/g, " ").trim();
+const anioCorto = a => {
+  const s = String(a || ""), r = s.match(/((?:19|20)\d\d)\s*(?:al|-|–|a)\s*((?:19|20)\d\d)/i);
+  if (r) return `${r[1]}-${r[2]}`;
+  const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
+};
+const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
+function armarCatalogo(data) {
+  const porId = new Map(), porNombre = new Map();
+  for (const [veh, filas, cod, anio, , pre] of data.modelos || []) {
+    const v = titulo(limpiaVeh(veh)), c = anioCorto(anio), nombre = c ? `${v} ${c}` : v;
+    const cat = catDe(veh), cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
+    const precio = cat === "piso" ? (PRECIO_FILAS[filas] || 0) : (+pre || 0);
+    if (!precio) continue;
+    const m = { nombre, filas: String(filas || ""), precio };
+    porId.set(cd + "|" + nombre, m);
+    const k = N(nombre); porNombre.set(k, porNombre.has(k) ? null : m);   // nombre repetido → solo se reconoce con el código
+  }
+  return { porId, porNombre };
+}
+let catalogo = null, catalogoTs = 0;
+async function leerCatalogo() {
+  if (catalogo && Date.now() - catalogoTs < 10 * 60 * 1000) return catalogo;
+  try {
+    const r = await fetch(CATALOGO_URL, { cf: { cacheTtl: 300 } });
+    if (r.ok) { catalogo = armarCatalogo(await r.json()); catalogoTs = Date.now(); }
+  } catch (e) {}
+  return catalogo;   // si falla, se usa la última lista leída (o solo la regla 2F/3F)
+}
+// Precio original del producto (0 si es un producto escrito a mano que no está en la lista)
+function precioOriginal(cat, x) {
+  const m = cat && (cat.porId.get(x.cod + "|" + x.nombre) || cat.porNombre.get(N(x.nombre)));
+  if (m) return { precio: m.precio, filas: m.filas };
+  return { precio: PRECIO_FILAS[x.filas] || 0, filas: x.filas };
+}
+
 function iguales(a, b) {
   // comparación en tiempo constante para PIN y clave
   a = String(a || ""); b = String(b || "");
@@ -120,6 +167,15 @@ export default {
         precio: Math.round(Math.max(0, Math.min(20000, Number(x.precio) || 0)) * 100) / 100,   // precio unitario en soles
       })).filter(x => x.nombre);
       if (!items.length) return json({ error: "Agrega al menos un producto." }, 400);
+      // Precio: nunca menor al original (solo se puede modificar a un precio mayor); escrito a mano → mayor a 0
+      const cat = await leerCatalogo();
+      for (const x of items) {
+        const o = precioOriginal(cat, x);
+        x.filas = o.filas || x.filas;
+        if (o.precio && x.precio < o.precio)
+          return json({ error: `El precio de “${x.nombre}” no puede ser menor al original (S/ ${o.precio.toFixed(2)}). Solo se puede modificar a un precio mayor.` }, 400);
+        if (!(x.precio > 0)) return json({ error: `Escribe el precio de “${x.nombre}”.` }, 400);
+      }
       // "pisos" cuenta solo pisos; correlluvias y pisaderas van en items y se suman aparte en las páginas
       const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
       const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
