@@ -118,6 +118,31 @@
   .hoy .p small{font-weight:400;color:var(--muted);font-size:.78rem}
   .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px}
   .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
+  .est.anulada{background:var(--warn-soft);color:var(--warn)} .est.proceso{background:var(--pend-soft);color:var(--pend)}
+  .campana{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:14px;border:0;border-radius:16px;padding:14px 16px;background:#c0261b;color:#fff;font:inherit;font-weight:700;text-align:left;cursor:pointer;box-shadow:0 10px 24px rgba(120,10,0,.3);animation:latido 2s ease-in-out infinite}
+  .campana b{font-size:1.4rem}
+  .campana span{flex:1}
+  @keyframes latido{0%,100%{transform:none}50%{transform:scale(1.02)}}
+  @media (prefers-reduced-motion: reduce){.campana{animation:none}}
+  /* Ventana emergente (anulaciones, motivos y aviso antes de guardar) */
+  .dlg{border:0;border-radius:20px;padding:22px;width:min(460px,calc(100% - 28px));max-height:calc(100dvh - 40px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .dlg::backdrop{background:rgba(5,20,12,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .dlg[open]{animation:dlgIn .22s cubic-bezier(.2,.8,.2,1)}
+  @keyframes dlgIn{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+  .dlg h3{margin:0 0 10px;font-size:1.12rem;line-height:1.3}
+  .dlg p{margin:0 0 10px}
+  .dlg .caja{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:.9rem}
+  .dlg .caja small{display:block;color:var(--muted);font-size:.78rem;margin-bottom:2px}
+  .dlg textarea{width:100%;min-height:96px;resize:vertical;font:inherit;background:var(--field);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--ink);outline:none;margin-top:4px}
+  .dlg textarea:focus{border-color:var(--accent)}
+  .dlg .dlg-err{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 10px;font-size:.88rem;margin-top:8px}
+  .dlg-btns{display:grid;gap:10px;margin-top:16px}
+  .dbtn{border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:12px;padding:12px 14px;font:inherit;font-weight:700;cursor:pointer}
+  .dbtn.prim{background:var(--brand-black);border-color:var(--brand-black);color:#fff}
+  .dbtn.ok{background:var(--accent);border-color:var(--accent);color:#fff}
+  .dbtn.no{border-color:var(--warn);color:var(--warn);background:transparent}
+  .dbtn.sec{background:transparent}
+  .dbtn:active{transform:scale(.98)}
   .login{max-width:560px}
   /* ===== Portada (sin sesión): logo grande y texto a la izquierda, cartillas a la derecha ===== */
   [hidden]{display:none!important}
@@ -203,6 +228,7 @@
 
   <!-- Formulario -->
   <section id="vForm" hidden>
+    <button class="campana" id="campana" type="button" hidden><b>🔔</b><span id="campanaTxt"></span>›</button>
     <div class="card">
       <h2>Nueva venta</h2>
       <label class="lb">Cliente</label>
@@ -339,6 +365,7 @@ function mostrar() {
   $("vLogin").hidden = dentro; $("vForm").hidden = !dentro; $("salir").hidden = !dentro;
   $("quien").textContent = dentro ? `Vendedora: ${sesion.v}` : "Luxury Skincar's";
   if (dentro) cargarHoy(); else pintarLogin();
+  vigilarAvisos(dentro);
 }
 
 /* ===== Cliente ===== */
@@ -440,6 +467,85 @@ $("items").onclick = e => {
 };
 
 /* ===== Guardar ===== */
+/* ===== Ventana emergente reutilizable =====
+   dialogo({ titulo, html, pedir: { placeholder, min, error }, botones: [{ texto, valor, clase, requiereTexto }] })
+   → Promise<{ valor, texto }>  (valor null si se cierra con Esc) */
+function dialogo({ titulo, html = "", pedir = null, botones }) {
+  return new Promise(res => {
+    const d = $("dlg"), t = $("dlgTxt");
+    let hecho = false; const fin = r => { if (hecho) return; hecho = true; if (d.open) d.close(); res(r); };
+    $("dlgTit").textContent = titulo; $("dlgCuerpo").innerHTML = html;
+    t.hidden = !pedir; t.value = ""; t.placeholder = pedir ? pedir.placeholder || "" : "";
+    $("dlgErr").hidden = true;
+    $("dlgBtns").innerHTML = botones.map((b, i) => `<button type="button" class="dbtn ${b.clase || ""}" data-i="${i}">${esc(b.texto)}</button>`).join("");
+    $("dlgBtns").onclick = e => {
+      const el = e.target.closest("button"); if (!el) return;
+      const b = botones[+el.dataset.i], v = t.value.trim().replace(/\s+/g, " ");
+      if (b.requiereTexto && v.length < ((pedir && pedir.min) || 5)) { $("dlgErr").textContent = (pedir && pedir.error) || "Escribe el motivo (mínimo 5 letras)."; $("dlgErr").hidden = false; t.focus(); return; }
+      fin({ valor: b.valor, texto: v });
+    };
+    d.oncancel = e => { e.preventDefault(); fin({ valor: null, texto: "" }); };
+    d.showModal();
+    if (pedir) setTimeout(() => t.focus(), 60);
+  });
+}
+
+/* ===== Notificaciones de anulación para la vendedora ===== */
+let avisos = [], timerAvisos = null;
+const cliTxtV = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
+const ventaHtmlV = v => `<div class="caja"><small>Venta del ${esc(fechaCorta(v.fecha))} · ${esc(new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" }))}</small><b>${esc(cliTxtV(v))}</b><br>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}<br><b>${esc(sol(montoVenta(v)))}</b></div>`;
+async function cargarAvisos() {
+  if (!sesion) return;
+  try {
+    const r = await api("/api/avisos");
+    avisos = (r.avisos || []).map(a => ({ ...a, items: JSON.parse(a.items || "[]") }));
+  } catch (e) { if (e.status === 401) return $("salir").click(); avisos = []; }
+  const n = avisos.length, acc = avisos.filter(a => a.anul_estado === "solicitada").length;
+  $("campana").hidden = !n;
+  $("campanaTxt").textContent = acc ? `Tienes ${pl(acc, "venta")} por revisar (solicitud de anulación)` : `Tienes ${pl(n, "notificación")} sobre anulaciones`;
+  document.title = (n ? `(${n}) ` : "") + "Ventas Luxury Skincar's";
+}
+async function abrirAviso(a) {
+  if (a.anul_estado === "solicitada") {
+    const r = await dialogo({
+      titulo: "🔔 El administrador quiere anular esta venta",
+      html: ventaHtmlV(a) + `<div class="caja"><small>Motivo de la anulación</small>${esc(a.anul_motivo || "")}</div><p>¿Estás conforme con la anulación?</p>`,
+      botones: [{ texto: "✅ Conforme, se procede a anular", valor: "si", clase: "ok" }, { texto: "❌ No conforme", valor: "no", clase: "no" }, { texto: "Ver después", valor: null, clase: "sec" }],
+    });
+    if (r.valor === "si") await api("/api/avisos/responder", { method: "POST", body: JSON.stringify({ id: a.id, conforme: true }) });
+    else if (r.valor === "no") {
+      const r2 = await dialogo({
+        titulo: "¿Por qué no estás conforme?",
+        html: ventaHtmlV(a) + `<p>Tu respuesta le llegará al administrador para que vuelva a evaluar la anulación.</p>`,
+        pedir: { placeholder: "Explica por qué la venta no debe anularse…", min: 5, error: "Escribe el motivo (mínimo 5 letras)." },
+        botones: [{ texto: "Enviar al administrador", valor: "ok", clase: "prim", requiereTexto: true }, { texto: "Volver", valor: null, clase: "sec" }],
+      });
+      if (r2.valor === "ok") await api("/api/avisos/responder", { method: "POST", body: JSON.stringify({ id: a.id, conforme: false, motivo: r2.texto }) });
+      else return abrirAviso(a);
+    } else return;
+  } else {
+    const procede = a.anul_estado === "procede";
+    await dialogo({
+      titulo: procede ? "✅ Tu reclamo procedió: la venta NO se anula" : "Anulación confirmada",
+      html: ventaHtmlV(a) + `<div class="caja"><small>Motivo de la anulación</small>${esc(a.anul_motivo || "")}</div><div class="caja"><small>Tu reclamo</small>${esc(a.anul_reclamo || "")}</div>` +
+        (a.anul_respuesta ? `<div class="caja"><small>Respuesta del administrador</small>${esc(a.anul_respuesta)}</div>` : "") +
+        (procede ? "" : `<p><b>No procede, sin lugar a reclamo.</b> La venta quedó anulada.</p>`),
+      botones: [{ texto: "Entendido", valor: "ok", clase: "prim" }],
+    });
+    await api("/api/avisos/visto", { method: "POST", body: JSON.stringify({ id: a.id }) });
+  }
+}
+$("campana").onclick = async () => {
+  $("campana").disabled = true;
+  try { await cargarAvisos(); if (avisos[0]) await abrirAviso(avisos[0]); }
+  catch (e) { alert(e.message); }
+  finally { $("campana").disabled = false; await cargarAvisos(); cargarHoy(); }
+};
+function vigilarAvisos(on) {
+  clearInterval(timerAvisos); timerAvisos = null;
+  if (on) { cargarAvisos(); timerAvisos = setInterval(cargarAvisos, 45000); }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && sesion) cargarAvisos(); });
 $("guardar").onclick = async () => {
   if (guardando) return;
   const c = clienteValido();
@@ -450,7 +556,15 @@ $("guardar").onclick = async () => {
   const descuento = descDe();
   if ($("tieneDesc").checked && !(descuento > 0)) return aviso($("msg"), "mal", "Escribe el monto del descuento o desmarca “¿Tiene descuento?”.");
   if (descuento > montoDe(items)) return aviso($("msg"), "mal", "El descuento no puede ser mayor que el subtotal.");
-  guardando = true; $("guardar").disabled = true; aviso($("msg"), "", "");
+  // Aviso antes de cerrar la venta: al aceptar se guarda automáticamente
+  guardando = true;
+  const ok = await dialogo({
+    titulo: "⚠️ Antes de finalizar la venta",
+    html: `<p>Antes de proceder a finalizar, <b>pregunta bien al cliente sobre el modelo exacto</b> para evitar devoluciones, retrasos y descuentos futuros.</p>`,
+    botones: [{ texto: "Aceptar y guardar venta", valor: "ok", clase: "prim" }, { texto: "Revisar otra vez", valor: null, clase: "sec" }],
+  });
+  if (ok.valor !== "ok") { guardando = false; return; }
+  $("guardar").disabled = true; aviso($("msg"), "", "");
   try {
     const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, filas: x.filas, precio: precioDe(x), cant: x.cant })), descuento }) });
     if (r.estado === "pendiente") aviso($("msg"), "pend", `Guardada como pendiente: ${r.nota}. El administrador la tiene que aprobar.`);
@@ -476,7 +590,7 @@ async function cargarHoy() {
     $("nMonto").textContent = sol(validas.reduce((s, v) => s + montoVenta(v), 0));
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
-      return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}
+      return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}${v.anul_estado === "solicitada" || v.anul_estado === "reclamada" ? `<span class="est proceso">anulación en revisión</span>` : ""}
         <small>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${esc(sol(montoVenta(v)))}<br><small>${esc(resumenTxt(cuenta(v.items)))}${+v.descuento ? `<br>desc. −${esc(sol(v.descuento))}` : ""}</small></div></li>`;
     }).join("") : `<li><div class="q"><small>Todavía no registras ventas hoy.</small></div></li>`;
   } catch (e) {
@@ -486,5 +600,12 @@ async function cargarHoy() {
 
 mostrar();
 </script>
+<dialog id="dlg" class="dlg" aria-labelledby="dlgTit">
+  <h3 id="dlgTit"></h3>
+  <div id="dlgCuerpo"></div>
+  <textarea id="dlgTxt" maxlength="500" hidden></textarea>
+  <div class="dlg-err" id="dlgErr" hidden></div>
+  <div class="dlg-btns" id="dlgBtns"></div>
+</dialog>
 </body>
 </html>

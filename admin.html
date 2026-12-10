@@ -90,6 +90,27 @@
   .pend small,.muted{color:var(--muted);font-size:.82rem}
   .aviso{border-radius:10px;padding:9px 12px;font-size:.9rem;margin-top:8px;background:var(--warn-soft);color:var(--warn)}
   [hidden]{display:none!important}
+  /* Ventana emergente (anulaciones, motivos y aviso antes de guardar) */
+  .dlg{border:0;border-radius:20px;padding:22px;width:min(460px,calc(100% - 28px));max-height:calc(100dvh - 40px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .dlg::backdrop{background:rgba(5,20,12,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .dlg[open]{animation:dlgIn .22s cubic-bezier(.2,.8,.2,1)}
+  @keyframes dlgIn{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+  .dlg h3{margin:0 0 10px;font-size:1.12rem;line-height:1.3}
+  .dlg p{margin:0 0 10px}
+  .dlg .caja{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:.9rem}
+  .dlg .caja small{display:block;color:var(--muted);font-size:.78rem;margin-bottom:2px}
+  .dlg textarea{width:100%;min-height:96px;resize:vertical;font:inherit;background:var(--field);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--ink);outline:none;margin-top:4px}
+  .dlg textarea:focus{border-color:var(--accent)}
+  .dlg .dlg-err{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 10px;font-size:.88rem;margin-top:8px}
+  .dlg-btns{display:grid;gap:10px;margin-top:16px}
+  .dbtn{border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:12px;padding:12px 14px;font:inherit;font-weight:700;cursor:pointer}
+  .dbtn.prim{background:var(--brand-black);border-color:var(--brand-black);color:#fff}
+  .dbtn.ok{background:var(--accent);border-color:var(--accent);color:#fff}
+  .dbtn.no{border-color:var(--warn);color:var(--warn);background:transparent}
+  .dbtn.sec{background:transparent}
+  .dbtn:active{transform:scale(.98)}
+  .est.anulada{background:var(--warn-soft);color:var(--warn)} .est.proceso{background:var(--pend-soft);color:var(--pend)}
+  .reclamo{color:var(--warn)}
   @media (max-width:640px){.tabla .h-m{display:none}}
 </style>
 </head>
@@ -113,6 +134,12 @@
       <h2>Por aprobar <span class="cnt" id="nPend">0</span></h2>
       <div class="muted" id="pendVacio">No hay ventas pendientes. Aquí aparecen los clientes que se registraron más de una vez.</div>
       <div id="pendientes"></div>
+    </section>
+
+    <section class="card">
+      <h2>Anulaciones en proceso <span class="cnt" id="nAnul">0</span></h2>
+      <div class="muted" id="anulVacio">No hay anulaciones en proceso. Para anular una venta usa el botón “Anular” en la tabla de ventas.</div>
+      <div id="anulaciones"></div>
     </section>
 
     <section class="card" id="dash">
@@ -218,6 +245,7 @@ async function cargar(inicial) {
   datos = await api("/api/admin/ventas?" + qs);
   datos.ventas.forEach(v => v.items = JSON.parse(v.items || "[]"));
   datos.pendientes.forEach(v => v.items = JSON.parse(v.items || "[]"));
+  datos.anulaciones = (datos.anulaciones || []).map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
   pintar();
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
@@ -242,6 +270,7 @@ function pintar() {
   $("pendientes").innerHTML = P.map(v => `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}
       <br><small>${esc(modTxt(v))} · ${esc(resumenTxt(cuenta(v.items)))} · <b>${esc(sol(montoVenta(v)))}</b>${esc(descTxt(v))}</small><br><small>${esc(v.nota || "")}</small></div>
       <button class="btn ok" data-id="${v.id}" data-e="aprobada">Aprobar</button><button class="btn no" data-id="${v.id}" data-e="rechazada">Rechazar</button></div>`).join("");
+  pintarAnulaciones();
 
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
   const porV = {};
@@ -253,14 +282,84 @@ function pintar() {
 
   $("nVentas").textContent = `(${V.length})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span></td>
-    <td class="h-m">${v.estado === "aprobada" ? `<button class="btn no" data-id="${v.id}" data-e="rechazada" style="padding:4px 8px;font-size:.78rem">Anular</button>` : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
+    <td class="h-m">${v.estado === "aprobada" ? (enCurso(v) ? "" : `<button class="btn no" data-anular="${v.id}" style="padding:4px 8px;font-size:.78rem">Anular</button>`) : v.estado === "anulada" ? "" : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
 
+/* ===== Ventana emergente reutilizable =====
+   dialogo({ titulo, html, pedir: { placeholder, min, error }, botones: [{ texto, valor, clase, requiereTexto }] })
+   → Promise<{ valor, texto }>  (valor null si se cierra con Esc) */
+function dialogo({ titulo, html = "", pedir = null, botones }) {
+  return new Promise(res => {
+    const d = $("dlg"), t = $("dlgTxt");
+    let hecho = false; const fin = r => { if (hecho) return; hecho = true; if (d.open) d.close(); res(r); };
+    $("dlgTit").textContent = titulo; $("dlgCuerpo").innerHTML = html;
+    t.hidden = !pedir; t.value = ""; t.placeholder = pedir ? pedir.placeholder || "" : "";
+    $("dlgErr").hidden = true;
+    $("dlgBtns").innerHTML = botones.map((b, i) => `<button type="button" class="dbtn ${b.clase || ""}" data-i="${i}">${esc(b.texto)}</button>`).join("");
+    $("dlgBtns").onclick = e => {
+      const el = e.target.closest("button"); if (!el) return;
+      const b = botones[+el.dataset.i], v = t.value.trim().replace(/\s+/g, " ");
+      if (b.requiereTexto && v.length < ((pedir && pedir.min) || 5)) { $("dlgErr").textContent = (pedir && pedir.error) || "Escribe el motivo (mínimo 5 letras)."; $("dlgErr").hidden = false; t.focus(); return; }
+      fin({ valor: b.valor, texto: v });
+    };
+    d.oncancel = e => { e.preventDefault(); fin({ valor: null, texto: "" }); };
+    d.showModal();
+    if (pedir) setTimeout(() => t.focus(), 60);
+  });
+}
+
+/* ===== Anulaciones: el admin pide anular con motivo; la vendedora acepta o reclama; el admin resuelve ===== */
+const enCurso = v => v.anul_estado === "solicitada" || v.anul_estado === "reclamada";
+const ventaHtml = v => `<div class="caja"><small>Venta de ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))}</small><b>${esc(cliTxt(v))}</b><br>${esc(modTxt(v))}<br><b>${esc(sol(montoVenta(v)))}</b>${esc(descTxt(v))}</div>`;
+function pintarAnulaciones() {
+  const A = datos.anulaciones || [];
+  $("nAnul").textContent = A.length; $("anulVacio").hidden = A.length > 0;
+  $("anulaciones").innerHTML = A.map(v => {
+    const rec = v.anul_estado === "reclamada";
+    return `<div class="pend"><div class="q"><b>${esc(cliTxt(v))}</b> · ${esc(v.vendedora)} · ${esc(ddmm(v.fecha))} ${esc(hora(v))} · <b>${esc(sol(montoVenta(v)))}</b>
+      <br><small>${esc(modTxt(v))}</small>
+      <br><small><b>Tu motivo:</b> ${esc(v.anul_motivo || "")}</small>
+      ${rec ? `<br><small class="reclamo"><b>⚠️ ${esc(v.vendedora)} no está conforme:</b> ${esc(v.anul_reclamo || "")}</small>` : `<br><small>⏳ Esperando la respuesta de ${esc(v.vendedora)}.</small>`}</div>
+      ${rec ? `<button class="btn ok" data-rec="1" data-aid="${v.id}">Procede (no se anula)</button><button class="btn no" data-rec="0" data-aid="${v.id}">No procede (se anula)</button>` : ""}</div>`;
+  }).join("");
+}
+async function pedirAnulacion(v) {
+  const r = await dialogo({
+    titulo: "Anular venta",
+    html: ventaHtml(v) + `<p>Escribe el motivo. ${esc(v.vendedora)} recibirá una notificación y podrá estar conforme o reclamar.</p>`,
+    pedir: { placeholder: "Ej.: el modelo registrado no corresponde a lo vendido…", min: 5, error: "Escribe el motivo de la anulación (mínimo 5 letras)." },
+    botones: [{ texto: "Enviar anulación a " + v.vendedora, valor: "ok", clase: "no", requiereTexto: true }, { texto: "Cancelar", valor: null, clase: "sec" }],
+  });
+  if (r.valor !== "ok") return;
+  await api("/api/admin/anular", { method: "POST", body: JSON.stringify({ id: v.id, motivo: r.texto }) });
+}
+async function resolverReclamo(v, procede) {
+  const r = await dialogo({
+    titulo: procede ? "El reclamo procede: la venta NO se anula" : "El reclamo no procede: la venta se anula",
+    html: ventaHtml(v) + `<div class="caja"><small>Tu motivo</small>${esc(v.anul_motivo || "")}</div><div class="caja"><small>Reclamo de ${esc(v.vendedora)}</small>${esc(v.anul_reclamo || "")}</div>` +
+      (procede ? `<p>Puedes dejar un comentario para ${esc(v.vendedora)} (opcional).</p>` : `<p>Escribe el detalle de por qué no procede. ${esc(v.vendedora)} lo verá <b>sin lugar a reclamo</b>.</p>`),
+    pedir: { placeholder: procede ? "Comentario (opcional)" : "Detalle de por qué no procede…", min: 5, error: "Escribe el detalle (mínimo 5 letras)." },
+    botones: [{ texto: procede ? "Confirmar: la venta sigue" : "Confirmar anulación", valor: "ok", clase: procede ? "ok" : "no", requiereTexto: !procede }, { texto: "Cancelar", valor: null, clase: "sec" }],
+  });
+  if (r.valor !== "ok") return;
+  await api("/api/admin/reclamo", { method: "POST", body: JSON.stringify({ id: v.id, procede, detalle: r.texto }) });
+}
+const buscarVenta = id => [...(datos.ventas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-anular], button[data-rec]"); if (!b) return;
+  const v = buscarVenta(+(b.dataset.anular || b.dataset.aid)); if (!v) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.anular) await pedirAnulacion(v); else await resolverReclamo(v, b.dataset.rec === "1");
+    await cargar(); cargarSemanas().catch(() => {});
+  } catch (er) { alert(er.status === 404 ? "Falta actualizar el servidor (Worker) para usar las anulaciones." : er.message); }
+  finally { b.disabled = false; }
+});
 document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-id]"); if (!b) return;
-  if (b.dataset.e === "rechazada" && !confirm(b.textContent === "Anular" ? "¿Anular esta venta? Dejará de contar en los reportes." : "¿Rechazar esta venta?")) return;
+  if (b.dataset.e === "rechazada" && !confirm("¿Rechazar esta venta? (cliente repetido)")) return;
   b.disabled = true;
   try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); cargarSemanas().catch(() => {}); }
   catch (er) { alert(er.message); b.disabled = false; }
@@ -399,5 +498,12 @@ else cargar(true).catch(e => {
   else { mostrar(false); $("loginMsg").textContent = e.message; $("loginMsg").hidden = false; }
 });
 </script>
+<dialog id="dlg" class="dlg" aria-labelledby="dlgTit">
+  <h3 id="dlgTit"></h3>
+  <div id="dlgCuerpo"></div>
+  <textarea id="dlgTxt" maxlength="500" hidden></textarea>
+  <div class="dlg-err" id="dlgErr" hidden></div>
+  <div class="dlg-btns" id="dlgBtns"></div>
+</dialog>
 </body>
 </html>

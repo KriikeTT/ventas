@@ -16,6 +16,22 @@ const SQL_TABLA = `CREATE TABLE IF NOT EXISTS ventas (
   estado TEXT NOT NULL, nota TEXT, revisado TEXT, descuento REAL NOT NULL DEFAULT 0)`;
 // Para tablas creadas antes de existir la columna descuento (si ya existe, da error y se ignora)
 const SQL_COL_DESCUENTO = "ALTER TABLE ventas ADD COLUMN descuento REAL NOT NULL DEFAULT 0";
+// Flujo de anulación (solo agrega columnas; no toca las ventas registradas):
+//   anul_estado: null | solicitada (admin pidió anular, espera a la vendedora) | aceptada (vendedora conforme → anulada)
+//                | reclamada (vendedora no conforme, espera al admin) | procede (reclamo aceptado → la venta sigue)
+//                | no_procede (reclamo rechazado → anulada, sin lugar a reclamo)
+//   anul_visto:  0 mientras la vendedora no haya visto el resultado (procede / no_procede)
+const SQL_COLS_ANUL = [
+  "ALTER TABLE ventas ADD COLUMN anul_estado TEXT",
+  "ALTER TABLE ventas ADD COLUMN anul_motivo TEXT",
+  "ALTER TABLE ventas ADD COLUMN anul_reclamo TEXT",
+  "ALTER TABLE ventas ADD COLUMN anul_respuesta TEXT",
+  "ALTER TABLE ventas ADD COLUMN anul_ts TEXT",
+  "ALTER TABLE ventas ADD COLUMN anul_visto INTEGER NOT NULL DEFAULT 1",
+];
+const SQL_INDICE_ANUL = "CREATE INDEX IF NOT EXISTS ventas_anul ON ventas(anul_estado, vendedora)";
+// Ventas que no cuentan para "cliente ya registrado"
+const NO_VIGENTE = "('rechazada','anulada')";
 const SQL_INDICE = "CREATE INDEX IF NOT EXISTS ventas_clave ON ventas(clave)";
 // Índices para que "ventas de hoy", el panel y los pendientes no lean toda la tabla (límite de lecturas diarias)
 const SQL_INDICE_FECHA = "CREATE INDEX IF NOT EXISTS ventas_fecha ON ventas(fecha, vendedora)";
@@ -61,7 +77,13 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     if (!env.DB) return json({ error: "Falta conectar la base de datos (binding DB)." }, 500);
 
-    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); try { await env.DB.prepare(SQL_COL_DESCUENTO).run(); } catch (e) {} tablaLista = true; }
+    if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); try { await env.DB.prepare(SQL_COL_DESCUENTO).run(); } catch (e) {}
+      for (const s of SQL_COLS_ANUL) { try { await env.DB.prepare(s).run(); } catch (e) {} }   // si ya existe, da error y se ignora
+      await env.DB.prepare(SQL_INDICE_ANUL).run();
+      tablaLista = true; }
+    const leerJson = async () => { try { return await req.json(); } catch { return null; } };
+    const texto = (v, n = 500) => String(v || "").trim().replace(/\s+/g, " ").slice(0, n);
+    const ahoraIso = () => new Date().toISOString();
 
     const url = new URL(req.url);
     const ruta = url.pathname.replace(/\/+$/, "");
@@ -80,7 +102,7 @@ export default {
       if (!pinOk && !adminOk) return json({ error: "Sin acceso." }, 401);
       const clave = claveCliente(url.searchParams.get("tipo"), url.searchParams.get("valor") || "");
       if (!clave) return json({ existe: false });
-      const r = await env.DB.prepare("SELECT vendedora, fecha, estado FROM ventas WHERE clave = ? AND estado != 'rechazada' ORDER BY id LIMIT 1").bind(clave).first();
+      const r = await env.DB.prepare(`SELECT vendedora, fecha, estado FROM ventas WHERE clave = ? AND estado NOT IN ${NO_VIGENTE} ORDER BY id LIMIT 1`).bind(clave).first();
       return json(r ? { existe: true, vendedora: r.vendedora, fecha: r.fecha, estado: r.estado } : { existe: false });
     }
 
@@ -105,7 +127,7 @@ export default {
       const subtotal = items.reduce((s, x) => s + x.precio * x.cant, 0);
       const descuento = Math.round(Math.max(0, Math.min(subtotal, Number(b.descuento) || 0)) * 100) / 100;
 
-      const previa = await env.DB.prepare("SELECT vendedora, fecha FROM ventas WHERE clave = ? AND estado != 'rechazada' ORDER BY id LIMIT 1").bind(clave).first();
+      const previa = await env.DB.prepare(`SELECT vendedora, fecha FROM ventas WHERE clave = ? AND estado NOT IN ${NO_VIGENTE} ORDER BY id LIMIT 1`).bind(clave).first();
       const estado = previa ? "pendiente" : "aprobada";
       const nota = previa ? `Cliente ya registrado por ${previa.vendedora} el ${previa.fecha}` : null;
       const r = await env.DB.prepare("INSERT INTO ventas (ts, fecha, vendedora, tipo, cliente, clave, items, pisos, estado, nota, descuento) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
@@ -115,9 +137,44 @@ export default {
 
     if (ruta === "/api/hoy" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
-      const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
+      const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento, anul_estado FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
         .bind(vendedora, fechaPeru()).all();
       return json({ fecha: fechaPeru(), ventas: results });
+    }
+
+    // Notificaciones de la vendedora: anulaciones por responder y resultados de sus reclamos
+    if (ruta === "/api/avisos" && req.method === "GET") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const { results } = await env.DB.prepare(`SELECT id, ts, fecha, tipo, cliente, items, descuento, anul_estado, anul_motivo, anul_reclamo, anul_respuesta
+        FROM ventas WHERE vendedora = ? AND (anul_estado = 'solicitada' OR (anul_estado IN ('procede','no_procede') AND anul_visto = 0)) ORDER BY id`)
+        .bind(vendedora).all();
+      return json({ avisos: results });
+    }
+
+    // La vendedora responde a la anulación: conforme (se anula) o no conforme (con motivo, vuelve al admin)
+    if (ruta === "/api/avisos/responder" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const b = await leerJson(); if (!b) return json({ error: "Datos inválidos." }, 400);
+      const id = parseInt(b.id, 10) || 0;
+      if (b.conforme === true) {
+        const r = await env.DB.prepare("UPDATE ventas SET anul_estado = 'aceptada', estado = 'anulada', anul_visto = 1, revisado = ? WHERE id = ? AND vendedora = ? AND anul_estado = 'solicitada'")
+          .bind(ahoraIso(), id, vendedora).run();
+        return r.meta.changes ? json({ ok: true }) : json({ error: "Esta anulación ya no está pendiente." }, 409);
+      }
+      const motivo = texto(b.motivo);
+      if (motivo.length < 5) return json({ error: "Escribe el motivo por el que no estás conforme." }, 400);
+      const r = await env.DB.prepare("UPDATE ventas SET anul_estado = 'reclamada', anul_reclamo = ?, anul_ts = ? WHERE id = ? AND vendedora = ? AND anul_estado = 'solicitada'")
+        .bind(motivo, ahoraIso(), id, vendedora).run();
+      return r.meta.changes ? json({ ok: true }) : json({ error: "Esta anulación ya no está pendiente." }, 409);
+    }
+
+    // La vendedora marca como visto el resultado de su reclamo
+    if (ruta === "/api/avisos/visto" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const b = await leerJson(); if (!b) return json({ error: "Datos inválidos." }, 400);
+      await env.DB.prepare("UPDATE ventas SET anul_visto = 1 WHERE id = ? AND vendedora = ? AND anul_estado IN ('procede','no_procede')")
+        .bind(parseInt(b.id, 10) || 0, vendedora).run();
+      return json({ ok: true });
     }
 
     // ---------- Administrador ----------
@@ -133,14 +190,44 @@ export default {
           : env.DB.prepare("SELECT * FROM ventas WHERE fecha BETWEEN ? AND ? ORDER BY id DESC").bind(desde, hasta);
         const { results } = await q.all();
         const pend = await env.DB.prepare("SELECT * FROM ventas WHERE estado = 'pendiente' ORDER BY id").all();
-        return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, ventas: results, pendientes: pend.results });
+        const anul = await env.DB.prepare("SELECT * FROM ventas WHERE anul_estado IN ('solicitada','reclamada') ORDER BY id").all();
+        return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, ventas: results, pendientes: pend.results, anulaciones: anul.results });
+      }
+
+      // El admin pide anular una venta aprobada: queda esperando la respuesta de la vendedora
+      if (ruta === "/api/admin/anular" && req.method === "POST") {
+        const b = await leerJson(); if (!b) return json({ error: "Datos inválidos." }, 400);
+        const motivo = texto(b.motivo);
+        if (motivo.length < 5) return json({ error: "Escribe el motivo de la anulación." }, 400);
+        const r = await env.DB.prepare(`UPDATE ventas SET anul_estado = 'solicitada', anul_motivo = ?, anul_reclamo = NULL, anul_respuesta = NULL, anul_ts = ?, anul_visto = 1
+          WHERE id = ? AND estado = 'aprobada' AND (anul_estado IS NULL OR anul_estado = 'procede')`)
+          .bind(motivo, ahoraIso(), parseInt(b.id, 10) || 0).run();
+        return r.meta.changes ? json({ ok: true }) : json({ error: "Esta venta no se puede anular (no está aprobada o ya tiene una anulación en curso)." }, 409);
+      }
+
+      // El admin resuelve el reclamo: procede (la venta NO se anula) o no procede (se anula, sin lugar a reclamo)
+      if (ruta === "/api/admin/reclamo" && req.method === "POST") {
+        const b = await leerJson(); if (!b) return json({ error: "Datos inválidos." }, 400);
+        const id = parseInt(b.id, 10) || 0, detalle = texto(b.detalle);
+        let r;
+        if (b.procede === true) {
+          r = await env.DB.prepare("UPDATE ventas SET anul_estado = 'procede', anul_respuesta = ?, anul_visto = 0, revisado = ? WHERE id = ? AND anul_estado = 'reclamada'")
+            .bind(detalle || null, ahoraIso(), id).run();
+        } else {
+          if (detalle.length < 5) return json({ error: "Escribe el detalle de por qué no procede." }, 400);
+          r = await env.DB.prepare("UPDATE ventas SET anul_estado = 'no_procede', estado = 'anulada', anul_respuesta = ?, anul_visto = 0, revisado = ? WHERE id = ? AND anul_estado = 'reclamada'")
+            .bind(detalle, ahoraIso(), id).run();
+        }
+        return r.meta.changes ? json({ ok: true }) : json({ error: "Este reclamo ya fue resuelto." }, 409);
       }
 
       if (ruta === "/api/admin/estado" && req.method === "POST") {
         let b; try { b = await req.json(); } catch { return json({ error: "Datos inválidos." }, 400); }
         if (!["aprobada", "rechazada"].includes(b.estado)) return json({ error: "Estado inválido." }, 400);
-        await env.DB.prepare("UPDATE ventas SET estado = ?, revisado = ? WHERE id = ?").bind(b.estado, new Date().toISOString(), parseInt(b.id, 10) || 0).run();
-        return json({ ok: true });
+        // Solo para aprobar/rechazar clientes repetidos; las anulaciones van por /api/admin/anular
+        const r = await env.DB.prepare("UPDATE ventas SET estado = ?, revisado = ? WHERE id = ? AND estado IN ('pendiente','rechazada','aprobada') AND (anul_estado IS NULL OR anul_estado = 'procede')")
+          .bind(b.estado, new Date().toISOString(), parseInt(b.id, 10) || 0).run();
+        return r.meta.changes ? json({ ok: true }) : json({ error: "Esta venta tiene una anulación en curso o ya fue anulada." }, 409);
       }
     }
 
