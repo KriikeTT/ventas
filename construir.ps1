@@ -47,7 +47,7 @@ foreach ($k in $m.Keys) { if ($k -match '^[A-Z]+(\d+)$' -and [int]$Matches[1] -g
 for ($r = 4; $r -le $ultimo; $r++) {
   $veh = $m["C$r"]; if (-not $veh) { continue }
   $fil = [string]$m["D$r"]; $cod = [string]$m["E$r"]; $anio = [string]$m["H$r"]; $est = [string]$m["I$r"]
-  if ($fil -notmatch '^(2F|3F)$' -and $cod -notmatch '^CM-' -and $veh -notmatch 'CORRE\s*LLUVIA|PISADERA') { continue }   # pisos, correlluvias y pisaderas (sin precios)
+  if ($fil -notmatch '^(2F|3F)$' -and $cod -notmatch '^CM-' -and $veh -notmatch 'CORRE\s*LLUVIA|PISADERA|PORTA\s*PLACA') { continue }   # pisos, correlluvias, pisaderas y portaplacas
   $pre = ""   # columna I: precio de venta (correlluvias, pisaderas) o estado (AGOTADO, PRE-VENTA)
   if ($est -match '^[\d.,\s]+$') { $pre = ($est -replace ',', '.').Trim(); $est = "" }
   $mods.Add("[" + (J $veh) + "," + (J $fil) + "," + (J $cod) + "," + (J $anio) + "," + (J $est) + "," + (J $pre) + "]")

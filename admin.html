@@ -262,9 +262,9 @@ async function cargar(inicial) {
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
 const hora = v => new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
-/* Productos: pisos, correlluvias (juegos) y pisaderas se cuentan por separado */
-const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
-const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
+/* Productos: pisos, correlluvias (juegos), pisaderas y portaplacas se cuentan por separado */
+const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : "piso"; };
+const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0, portaplaca: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
 const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
 /* Precios: pisos por filas; correlluvias y pisaderas con el precio guardado en la venta */
 const PRECIO_FILAS = { "2F": 360, "3F": 400 };
@@ -273,7 +273,7 @@ const precioDe = x => x.precio != null && x.precio !== "" ? +x.precio || 0 : (PR
 const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0), 0);
 const montoVenta = v => Math.max(0, montoDe(v.items) - (+v.descuento || 0));   // total cobrado: productos menos descuento (combos)
 const descTxt = v => +v.descuento ? ` · desc. −${sol(v.descuento)}` : "";
-const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
+const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera"), o.portaplaca && pl(o.portaplaca, "portaplaca")].filter(Boolean).join(" · ") || "0 pisos";
 const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
 
 function pintar() {
@@ -288,7 +288,7 @@ function pintar() {
   const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
   const porV = {};
   ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [], m: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); });
-  const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera")].filter(Boolean).map(s => " · " + s).join("");
+  const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera"), c.portaplaca && pl(c.portaplaca, "portaplaca")].filter(Boolean).map(s => " · " + s).join("");
   const T = cuenta(ap.flatMap(v => v.items));
   $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(ap.reduce((s, v) => s + montoVenta(v), 0)))}</b><small>${T.piso} pisos · ${ap.length} ventas aprobadas${extra(T)}</small></div>` +
     Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(o.m))}</b><small>${c.piso} pisos · ${o.n} ventas${extra(c)}</small></div>`; }).join("");
@@ -545,7 +545,7 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
     const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
+    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera", portaplaca: "Portaplaca" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
       if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
     });
     return bajar(`ventas_detalle_${suf}`, f);
@@ -559,8 +559,8 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
   const g = {};
   V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [], m: 0, d: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Descuentos (S/)", "Monto cobrado (S/)"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, g[k].d.toFixed(2), g[k].m.toFixed(2)]); });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Portaplacas", "Descuentos (S/)", "Monto cobrado (S/)"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, c.portaplaca, g[k].d.toFixed(2), g[k].m.toFixed(2)]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 

@@ -69,7 +69,7 @@ const anioCorto = a => {
   if (r) return `${r[1]}-${r[2]}`;
   const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
 };
-const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
+const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : "piso"; };
 function armarCatalogo(data) {
   const porId = new Map(), porNombre = new Map();
   for (const [veh, filas, cod, anio, , pre] of data.modelos || []) {
@@ -176,8 +176,8 @@ export default {
           return json({ error: `El precio de “${x.nombre}” no puede ser menor al original (S/ ${o.precio.toFixed(2)}). Solo se puede modificar a un precio mayor.` }, 400);
         if (!(x.precio > 0)) return json({ error: `Escribe el precio de “${x.nombre}”.` }, 400);
       }
-      // "pisos" cuenta solo pisos; correlluvias y pisaderas van en items y se suman aparte en las páginas
-      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+      // "pisos" cuenta solo pisos; correlluvias, pisaderas y portaplacas van en items y se suman aparte en las páginas
+      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA|PORTA\s*PLACA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
       const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
       // descuento en soles por combos o precios especiales: no puede pasar el subtotal
       const subtotal = items.reduce((s, x) => s + x.precio * x.cant, 0);

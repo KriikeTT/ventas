@@ -249,7 +249,7 @@
 
       <label class="lb" for="q">Productos vendidos</label>
       <div class="busca">
-        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca: yaris, 535, correlluvia, pisadera…" role="combobox" aria-expanded="false" aria-controls="sug">
+        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca: yaris, 535, correlluvia, pisadera, portaplaca…" role="combobox" aria-expanded="false" aria-controls="sug">
         <ul class="sug" id="sug" role="listbox" hidden></ul>
       </div>
       <ul class="items" id="items"></ul>
@@ -264,7 +264,7 @@
 
     <div class="card">
       <h2 id="hoyTit">Tus ventas de hoy</h2>
-      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div></div>
+      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div></div>
       <ul class="hoy" id="hoy"></ul>
     </div>
   </section>
@@ -274,9 +274,9 @@
 const API = "__API__";
 const DATA = __DATOS__;
 const VENDEDORAS = ["Naye", "Bri"];
-/* Productos: pisos, correlluvias (juegos) y pisaderas se cuentan por separado */
-const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : "piso"; };
-const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
+/* Productos: pisos, correlluvias (juegos), pisaderas y portaplacas se cuentan por separado */
+const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : "piso"; };
+const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0, portaplaca: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
 const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
 /* Precios: pisos por filas; correlluvias y pisaderas con el precio de MODELOS (columna PRECIO) */
 const PRECIO_FILAS = { "2F": 360, "3F": 400 };
@@ -284,7 +284,7 @@ const sol = n => "S/ " + (+n || 0).toLocaleString("es-PE", { minimumFractionDigi
 const precioDe = x => x.precio != null && x.precio !== "" ? +x.precio || 0 : (PRECIO_FILAS[x.filas] || 0);
 const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0), 0);
 const montoVenta = v => Math.max(0, montoDe(v.items) - (+v.descuento || 0));   // total cobrado: productos menos descuento (combos)
-const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera")].filter(Boolean).join(" · ") || "0 pisos";
+const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera"), o.portaplaca && pl(o.portaplaca, "portaplaca")].filter(Boolean).join(" · ") || "0 pisos";
 
 /* ===== Modelos (mismo formato que la web del almacén) ===== */
 const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
@@ -621,7 +621,7 @@ async function cargarHoy() {
     $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
     $("nVentas").textContent = validas.length;
     const tot = cuenta(validas.flatMap(v => v.items));
-    $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera;
+    $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera; $("nPorta").textContent = tot.portaplaca;
     $("nMonto").textContent = sol(validas.reduce((s, v) => s + montoVenta(v), 0));
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
