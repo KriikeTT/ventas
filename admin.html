@@ -90,6 +90,20 @@
   .pend small,.muted{color:var(--muted);font-size:.82rem}
   .aviso{border-radius:10px;padding:9px 12px;font-size:.9rem;margin-top:8px;background:var(--warn-soft);color:var(--warn)}
   [hidden]{display:none!important}
+  /* Asistencia por persona */
+  .anav{margin-bottom:6px} .anav b{min-width:210px;text-align:center}
+  .apers{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+  .apers h3{margin:0 0 10px;font-size:1rem;display:flex;align-items:center;gap:8px}
+  .apers h3 i{width:12px;height:12px;border-radius:4px;display:inline-block}
+  .akpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .akpi div{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .akpi small{display:block;color:var(--muted);font-size:.75rem}
+  .akpi b{font-size:1.15rem}
+  .abars{position:relative;margin-top:10px}
+  .abars svg{display:block;width:100%;height:auto}
+  .abars .eje{fill:var(--muted);font-size:10px}
+  .abars .grid{stroke:var(--line);stroke-width:1}
+  .abars .falta{fill:var(--pend)}
   /* Ventana emergente (anulaciones, motivos y aviso antes de guardar) */
   .dlg{border:0;border-radius:20px;padding:22px;width:min(460px,calc(100% - 28px));max-height:calc(100dvh - 40px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
   .dlg::backdrop{background:rgba(5,20,12,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -175,6 +189,16 @@
       </details>
     </section>
 
+    <section class="card" id="asisDash">
+      <div class="fila" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Asistencia por persona</h2>
+        <div class="fila" id="aTipo"><button class="btn on" data-t="semana">Semanal</button><button class="btn" data-t="quincena">Quincenal</button><button class="btn" data-t="mes">Mensual</button></div>
+      </div>
+      <div class="fila anav"><button class="btn" id="aPrev" aria-label="Periodo anterior">‹</button><b id="aLbl"></b><button class="btn" id="aSig" aria-label="Periodo siguiente">›</button><button class="btn" id="aHoy">Actual</button></div>
+      <div id="aPersonas"></div>
+      <div class="aviso" id="aMsg" hidden></div>
+    </section>
+
     <section class="card">
       <h2>Descargar en Excel</h2>
       <div class="fila">
@@ -183,8 +207,9 @@
         <button class="btn" data-x="semana">Resumen semanal</button>
         <button class="btn" data-x="mes">Resumen mensual</button>
         <button class="btn" data-x="descuentos">Descuentos</button>
+        <button class="btn" data-x="asistencia">Asistencia</button>
       </div>
-      <p class="muted" style="margin:10px 0 0">Usa las fechas y la vendedora elegidas arriba. Los resúmenes cuentan solo ventas aprobadas.</p>
+      <p class="muted" style="margin:10px 0 0">Usa las fechas y la vendedora elegidas arriba. Los resúmenes cuentan solo ventas aprobadas. “Asistencia” descarga el periodo elegido en Asistencia por persona.</p>
     </section>
 
     <section class="card">
@@ -252,6 +277,7 @@ async function cargar(inicial) {
     if (!$("desde").value) { const [a, b] = rango("mes"); $("desde").value = a; $("hasta").value = b; }
     mostrar(true);
     cargarSemanas().catch(() => {});
+    cargarAsistenciaAdm();
   }
   const qs = new URLSearchParams({ desde: $("desde").value, hasta: $("hasta").value, vendedora: $("vend").value });
   datos = await api("/api/admin/ventas?" + qs);
@@ -532,6 +558,66 @@ function pintarDescuentos() {
     <td style="white-space:nowrap">${esc(sol(lst))}</td><td style="white-space:nowrap" class="baja">−${esc(sol(v.descuento))}</td><td>${pct(+v.descuento, lst)}</td><td style="white-space:nowrap"><b>${esc(sol(montoVenta(v)))}</b></td></tr>`; }).join("");
 }
 addEventListener("resize", () => { clearTimeout(window._rd); window._rd = setTimeout(() => datos && pintarDescuentos(), 150); });
+/* ===== Asistencia: dashboard por persona (semanal, quincenal, mensual) ===== */
+let aTipo = "semana", aRef = null, asisDatos = null;
+const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const finMes = s => { const d = deIso(s.slice(0, 8) + "01"); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return iso(d); };
+function periodoA() {
+  const r = aRef || hoy;
+  if (aTipo === "semana") { const a = lunes(r); return [a, sumar(a, 6)]; }
+  if (aTipo === "quincena") return +r.slice(8) <= 15 ? [r.slice(0, 8) + "01", r.slice(0, 8) + "15"] : [r.slice(0, 8) + "16", finMes(r)];
+  return [r.slice(0, 8) + "01", finMes(r)];
+}
+function moverA(n) {
+  const [a, b] = periodoA();
+  aRef = n < 0 ? sumar(a, -1) : sumar(b, 1);
+  cargarAsistenciaAdm();
+}
+const minLima = s => { const d = new Date(new Date(s).getTime() - 5 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const hhmm = m => { m = Math.round(m); const h = Math.floor(m / 60), mi = m % 60; return `${(h % 12) || 12}:${String(mi).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`; };
+const horas = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+async function cargarAsistenciaAdm() {
+  const [a, b] = periodoA();
+  $("aLbl").textContent = aTipo === "mes" ? `${MESES[+a.slice(5, 7) - 1]} ${a.slice(0, 4)}` : `${ddmm(a)} al ${ddmm(b)}`;
+  $("aSig").disabled = b >= hoy && (aRef || hoy) >= a;
+  try { asisDatos = await api(`/api/admin/asistencia?desde=${a}&hasta=${b}`); $("aMsg").hidden = true; }
+  catch (e) { asisDatos = null; $("aPersonas").innerHTML = ""; $("aMsg").textContent = e.status === 404 ? "Falta actualizar el servidor (Worker) para ver la asistencia." : e.message; $("aMsg").hidden = false; return; }
+  pintarAsistenciaAdm();
+}
+function pintarAsistenciaAdm() {
+  const [a, b] = periodoA(), dias = []; for (let k = a; k <= b; k = sumar(k, 1)) dias.push(k);
+  const vends = asisDatos.vendedoras || [];
+  $("aPersonas").innerHTML = vends.map((v, iv) => {
+    const color = COLORES[(iv + 1) % COLORES.length];
+    const R = asisDatos.registros.filter(r => r.vendedora === v), porDia = Object.fromEntries(R.map(r => [r.fecha, r]));
+    const comp = R.filter(r => r.salida), hrs = r => (new Date(r.salida) - new Date(r.entrada)) / 3600e3;
+    const tot = comp.reduce((s, r) => s + hrs(r), 0), sinSal = R.filter(r => !r.salida && r.fecha < hoy).length;
+    const prom = arr => arr.length ? hhmm(arr.reduce((s, x) => s + x, 0) / arr.length) : "—";
+    const kpi = [["Días trabajados", `${R.length} de ${dias.filter(d => d <= hoy).length}`], ["Horas totales", comp.length ? horas(tot) : "—"], ["Promedio por día", comp.length ? horas(tot / comp.length) : "—"],
+      ["Ingreso promedio", prom(R.map(r => minLima(r.entrada)))], ["Salida promedio", prom(comp.map(r => minLima(r.salida)))], ["Sin salida registrada", String(sinSal)]];
+    // Barras: horas por día
+    const W = Math.max(320, ($("aPersonas").clientWidth || 700) - 26), H = 150, m = { l: 34, r: 6, t: 8, b: 22 };
+    const maxH = Math.max(10, ...comp.map(hrs)), tope = Math.ceil(maxH / 2) * 2, bw = (W - m.l - m.r) / dias.length, y = h => m.t + (H - m.t - m.b) * (1 - h / tope);
+    let g = ""; for (let h = 0; h <= tope; h += tope / 4) g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(h)}" y2="${y(h)}"/><text class="eje" x="${m.l - 4}" y="${y(h) + 3}" text-anchor="end">${h}h</text>`;
+    const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l) / 38)));
+    dias.forEach((d, i) => {
+      const r = porDia[d], x = m.l + i * bw + bw * .15, w = Math.max(2, bw * .7);
+      if (r && r.salida) g += `<rect x="${x}" y="${y(hrs(r))}" width="${w}" height="${y(0) - y(hrs(r))}" rx="2" fill="${color}"><title>${ddmm(d)}: ${hhmm(minLima(r.entrada))} a ${hhmm(minLima(r.salida))} (${horas(hrs(r))})</title></rect>`;
+      else if (r) g += `<rect class="falta" x="${x}" y="${y(0) - 4}" width="${w}" height="4" rx="2"><title>${ddmm(d)}: ingreso ${hhmm(minLima(r.entrada))}, sin salida registrada</title></rect>`;
+      if (i % cada === 0) g += `<text class="eje" x="${m.l + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${dias.length <= 7 ? DIAS[deIso(d).getUTCDay()] + " " : ""}${d.slice(8)}</text>`;
+    });
+    const filas = dias.filter(d => porDia[d] || d <= hoy).map(d => { const r = porDia[d];
+      return `<tr><td>${DIAS[deIso(d).getUTCDay()]} ${esc(ddmm(d))}</td><td>${r ? hhmm(minLima(r.entrada)) : '<span class="muted">No registró</span>'}</td><td>${r && r.salida ? hhmm(minLima(r.salida)) : r ? (d < hoy ? '<span class="baja">Sin salida</span>' : '<span class="muted">En jornada</span>') : "—"}</td><td>${r && r.salida ? horas(hrs(r)) : "—"}</td></tr>`; }).join("");
+    return `<div class="apers"><h3><i style="background:${color}"></i>${esc(v)}</h3>
+      <div class="akpi">${kpi.map(([t, x]) => `<div><small>${t}</small><b>${esc(x)}</b></div>`).join("")}</div>
+      <div class="abars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Horas trabajadas por día de ${esc(v)}">${g}</svg></div>
+      <details><summary class="muted">Ver día por día</summary><div class="wrap"><table class="tabla"><thead><tr><th>Día</th><th>Ingreso</th><th>Salida</th><th>Horas</th></tr></thead><tbody>${filas || '<tr><td colspan="4" class="muted">Sin días en este periodo.</td></tr>'}</tbody></table></div></details></div>`;
+  }).join("");
+}
+$("aTipo").onclick = e => { const b = e.target.closest("button"); if (!b) return; aTipo = b.dataset.t; [...$("aTipo").children].forEach(x => x.classList.toggle("on", x === b)); aRef = null; cargarAsistenciaAdm(); };
+$("aPrev").onclick = () => moverA(-1); $("aSig").onclick = () => moverA(1); $("aHoy").onclick = () => { aRef = null; cargarAsistenciaAdm(); };
+addEventListener("resize", () => { clearTimeout(window._ra); window._ra = setTimeout(() => asisDatos && pintarAsistenciaAdm(), 150); });
 /* ===== Excel (CSV) ===== */
 function bajar(nombre, filas) {
   const csv = "﻿" + filas.map(f => f.map(c => { const s = String(c ?? ""); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
@@ -549,6 +635,12 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
       if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
     });
     return bajar(`ventas_detalle_${suf}`, f);
+  }
+  if (t === "asistencia") {
+    if (!asisDatos) return alert("La asistencia aún no está disponible.");
+    const [a, b] = periodoA(), f = [["Fecha", "Día", "Vendedora", "Ingreso", "Salida", "Horas trabajadas"]];
+    asisDatos.registros.forEach(r => f.push([ddmm(r.fecha), DIAS[deIso(r.fecha).getUTCDay()], r.vendedora, hhmm(minLima(r.entrada)), r.salida ? hhmm(minLima(r.salida)) : "Sin salida", r.salida ? ((new Date(r.salida) - new Date(r.entrada)) / 3600e3).toFixed(2) : ""]));
+    return bajar(`asistencia_${a}_al_${b}.csv`, f);
   }
   if (t === "descuentos") {
     const f = [["Fecha", "Hora", "Vendedora", "Cliente", "Productos", "Precio lista (S/)", "Descuento (S/)", "% descuento", "Monto cobrado (S/)"]];

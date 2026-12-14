@@ -36,6 +36,10 @@ const SQL_INDICE = "CREATE INDEX IF NOT EXISTS ventas_clave ON ventas(clave)";
 // Índices para que "ventas de hoy", el panel y los pendientes no lean toda la tabla (límite de lecturas diarias)
 const SQL_INDICE_FECHA = "CREATE INDEX IF NOT EXISTS ventas_fecha ON ventas(fecha, vendedora)";
 const SQL_INDICE_ESTADO = "CREATE INDEX IF NOT EXISTS ventas_estado ON ventas(estado)";
+// Asistencia: un registro por vendedora y día. La hora la pone el servidor y no se puede modificar.
+const SQL_ASISTENCIA = `CREATE TABLE IF NOT EXISTS asistencia (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, vendedora TEXT NOT NULL, fecha TEXT NOT NULL,
+  entrada TEXT NOT NULL, salida TEXT, UNIQUE(vendedora, fecha))`;
 let tablaLista = false;
 
 // Hora de Perú (UTC-5, sin horario de verano)
@@ -127,6 +131,7 @@ export default {
     if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); try { await env.DB.prepare(SQL_COL_DESCUENTO).run(); } catch (e) {}
       for (const s of SQL_COLS_ANUL) { try { await env.DB.prepare(s).run(); } catch (e) {} }   // si ya existe, da error y se ignora
       await env.DB.prepare(SQL_INDICE_ANUL).run();
+      await env.DB.prepare(SQL_ASISTENCIA).run();
       tablaLista = true; }
     const leerJson = async () => { try { return await req.json(); } catch { return null; } };
     const texto = (v, n = 500) => String(v || "").trim().replace(/\s+/g, " ").slice(0, n);
@@ -191,6 +196,26 @@ export default {
       return json({ ok: true, id: r.meta.last_row_id, estado, nota, pisos, descuento });
     }
 
+    // ---------- Asistencia de la vendedora: ingreso y salida (no modificables) ----------
+    if (ruta === "/api/asistencia" && req.method === "GET") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const r = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
+      return json({ fecha: fechaPeru(), registro: r || null });
+    }
+    if (ruta === "/api/asistencia/entrada" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const r = await env.DB.prepare("INSERT OR IGNORE INTO asistencia (vendedora, fecha, entrada) VALUES (?,?,?)").bind(vendedora, fechaPeru(), ahoraIso()).run();
+      const reg = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
+      return r.meta.changes ? json({ ok: true, registro: reg }) : json({ error: "Tu ingreso de hoy ya está registrado y no se puede modificar.", registro: reg }, 409);
+    }
+    if (ruta === "/api/asistencia/salida" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const r = await env.DB.prepare("UPDATE asistencia SET salida = ? WHERE vendedora = ? AND fecha = ? AND salida IS NULL").bind(ahoraIso(), vendedora, fechaPeru()).run();
+      const reg = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
+      if (r.meta.changes) return json({ ok: true, registro: reg });
+      return json({ error: reg ? "Tu salida de hoy ya está registrada y no se puede modificar." : "Primero registra tu ingreso de hoy.", registro: reg || null }, 409);
+    }
+
     if (ruta === "/api/hoy" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
       const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento, anul_estado FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
@@ -248,6 +273,13 @@ export default {
         const pend = await env.DB.prepare("SELECT * FROM ventas WHERE estado = 'pendiente' ORDER BY id").all();
         const anul = await env.DB.prepare("SELECT * FROM ventas WHERE anul_estado IN ('solicitada','reclamada') ORDER BY id").all();
         return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, ventas: results, pendientes: pend.results, anulaciones: anul.results });
+      }
+
+      // Asistencia de todas las vendedoras en un rango de fechas (solo lectura)
+      if (ruta === "/api/admin/asistencia" && req.method === "GET") {
+        const desde = url.searchParams.get("desde") || "2000-01-01", hasta = url.searchParams.get("hasta") || "2999-12-31";
+        const { results } = await env.DB.prepare("SELECT vendedora, fecha, entrada, salida FROM asistencia WHERE fecha BETWEEN ? AND ? ORDER BY fecha, vendedora").bind(desde, hasta).all();
+        return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, registros: results });
       }
 
       // El admin pide anular una venta aprobada: queda esperando la respuesta de la vendedora
