@@ -596,7 +596,7 @@ function pintarAsistencia() {
   const r = asis && asis.registro, b = $("asisBtn");
   $("asisEnt").textContent = r ? horaLima(r.entrada) : "—";
   $("asisSal").textContent = r && r.salida ? horaLima(r.salida) : "—";
-  $("asisDur").textContent = r && r.salida ? "Jornada: " + durTxt(new Date(r.salida) - new Date(r.entrada)) : r ? "En jornada desde las " + horaLima(r.entrada) : "Aún no registras tu ingreso de hoy.";
+  $("asisDur").textContent = r && r.salida ? "🔒 Jornada registrada: " + durTxt(new Date(r.salida) - new Date(r.entrada)) + " · ya no se puede modificar" : r ? "En jornada desde las " + horaLima(r.entrada) + " · Marca tu salida recién al momento de salir." : "Aún no registras tu ingreso de hoy.";
   b.hidden = !!(r && r.salida); b.disabled = !asis;
   b.textContent = r ? "🏁 Registrar salida" : "🕘 Registrar ingreso";
   b.className = "abtn " + (r ? "sal" : "ent");
@@ -612,7 +612,7 @@ $("asisBtn").onclick = async () => {
   const entrada = !(asis && asis.registro), ahora = new Date().toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit", timeZone: "America/Lima" });
   const r = await dialogo({
     titulo: entrada ? "🕘 Registrar ingreso" : "🏁 Registrar salida",
-    html: `<p>Se registrará tu <b>${entrada ? "ingreso" : "salida"}</b> de hoy con la hora actual: <b>${esc(ahora)}</b></p><p>Una vez registrado <b>no se puede modificar</b>.</p>`,
+    html: `<p>Se registrará tu <b>${entrada ? "ingreso" : "salida"}</b> de hoy con la hora actual: <b>${esc(ahora)}</b></p><p>Una vez registrado <b>no se puede modificar</b>.</p>${entrada ? "" : `<p>⚠️ Marca tu salida <b>recién al momento de salir</b>, cuando termines tu jornada.</p>`}`,
     botones: [{ texto: entrada ? "Sí, registrar ingreso" : "Sí, registrar salida", valor: "ok", clase: entrada ? "ok" : "prim" }, { texto: "Cancelar", valor: null, clase: "sec" }],
   });
   if (r.valor !== "ok") return;
