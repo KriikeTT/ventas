@@ -103,6 +103,10 @@
   .quitar{border:0;background:none;color:var(--muted);font-size:1.3rem;width:32px;height:38px;cursor:pointer;flex:none}
   .vacio{color:var(--muted);font-size:.9rem;padding:8px 0 0}
   .precio{width:96px;padding:4px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--field);margin-top:4px}
+  .modo{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .modo button{border:1.5px solid var(--line);background:var(--field);color:var(--ink);border-radius:999px;padding:7px 13px;font:inherit;font-size:.84rem;font-weight:600;cursor:pointer}
+  .modo button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+  .modo.falta button{border-color:var(--warn)}
   .modp{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:.84rem;font-weight:600;cursor:pointer;width:max-content}
   .modp input{width:18px;height:18px;accent-color:var(--accent);margin:0}
   .modbox{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:.86rem}
@@ -446,10 +450,11 @@ function sugerir() {
 }
 function agregar(m) {
   const id = (m.cod || "") + "|" + m.nombre;
-  const ya = items.find(x => x.id === id);
+  // Si el mismo producto ya tiene tipo elegido, va en otra línea (puede haber uno en preventa y otro en venta cerrada)
+  const ya = items.find(x => x.id === id && !x.modo);
   // orig = precio original (2F S/360, 3F S/400 o columna PRECIO); con "Modificar precio" solo se puede subir
   const orig = m.libre ? 0 : (+m.precio || PRECIO_FILAS[m.filas] || 0);
-  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre || !orig, orig, mod: false, precio: orig || "", cant: 1 });
+  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre || !orig, orig, mod: false, precio: orig || "", cant: 1, modo: "" });
   $("q").value = ""; $("sug").hidden = true; pintarItems(); aviso($("msg"), "", "");
 }
 $("q").addEventListener("input", sugerir);
@@ -464,9 +469,14 @@ $("sug").addEventListener("mousedown", e => e.preventDefault());
 $("sug").addEventListener("click", e => { const b = e.target.closest("button"); if (b) agregar(sugRes[+b.dataset.k]); });
 $("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 150));
 
+/* Tipo de venta por producto. Se muestra cuando el servidor (Worker) ya sabe guardarlo */
+const MODO = { preventa: "Preventa", cerrada: "Venta cerrada" };
+let modosOn = false;
+const itemTxt = x => `${x.cant}× ${x.nombre}${MODO[x.modo] ? ` (${MODO[x.modo]})` : ""}`;
 function pintarItems() {
   $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small>${x.libre ? `<br><input class="precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio S/" data-p="${k}" value="${esc(x.precio)}" aria-label="Precio de ${esc(x.nombre)}">` : `<small> · ${x.mod ? `<s>${esc(sol(x.orig))}</s> → <b class="nuevo">${esc(sol(precioDe(x)))}</b>` : esc(sol(x.orig))}${x.cant > 1 ? " c/u" : ""}</small>
-      <label class="modp"><input type="checkbox" data-m="${k}"${x.mod ? " checked" : ""}> Modificar precio</label>${x.mod ? `<div class="modbox">Nuevo precio S/ <input class="precio" type="number" inputmode="decimal" min="${x.orig}" step="0.01" data-p="${k}" value="${esc(x.precio)}" aria-label="Nuevo precio de ${esc(x.nombre)}"><small>Debe ser mayor a ${esc(sol(x.orig))}</small></div>` : ""}`}</div>
+      <label class="modp"><input type="checkbox" data-m="${k}"${x.mod ? " checked" : ""}> Modificar precio</label>${x.mod ? `<div class="modbox">Nuevo precio S/ <input class="precio" type="number" inputmode="decimal" min="${x.orig}" step="0.01" data-p="${k}" value="${esc(x.precio)}" aria-label="Nuevo precio de ${esc(x.nombre)}"><small>Debe ser mayor a ${esc(sol(x.orig))}</small></div>` : ""}`}${modosOn ? `
+      <div class="modo${x.falta && !x.modo ? " falta" : ""}" role="group" aria-label="Tipo de venta de ${esc(x.nombre)}">${Object.entries(MODO).map(([m, t]) => `<button type="button" data-k="${k}" data-t="${m}" class="${x.modo === m ? "on" : ""}" aria-pressed="${x.modo === m}">${x.modo === m ? "✓ " : ""}${t}</button>`).join("")}</div>` : ""}</div>
     <div class="cant"><button type="button" data-k="${k}" data-d="-1" aria-label="Quitar uno">−</button><span>${x.cant}</span><button type="button" data-k="${k}" data-d="1" aria-label="Sumar uno">+</button></div>
     <button class="quitar" type="button" data-k="${k}" data-x="1" aria-label="Quitar producto">×</button></li>`).join("");
   $("itemsVacio").hidden = items.length > 0;
@@ -508,7 +518,8 @@ $("items").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   const k = +b.dataset.k;
   items.forEach((x, i) => { const inp = $("items").querySelector(`[data-p="${i}"]`); if (inp) x.precio = inp.value; });
-  if (b.dataset.x) items.splice(k, 1);
+  if (b.dataset.t) items[k].modo = b.dataset.t;
+  else if (b.dataset.x) items.splice(k, 1);
   else { items[k].cant = Math.max(1, Math.min(50, items[k].cant + +b.dataset.d)); }
   pintarItems();
 };
@@ -540,7 +551,7 @@ function dialogo({ titulo, html = "", pedir = null, botones }) {
 /* ===== Notificaciones de anulación para la vendedora ===== */
 let avisos = [], timerAvisos = null;
 const cliTxtV = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
-const ventaHtmlV = v => `<div class="caja"><small>Venta del ${esc(fechaCorta(v.fecha))} · ${esc(new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" }))}</small><b>${esc(cliTxtV(v))}</b><br>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}<br><b>${esc(sol(montoVenta(v)))}</b></div>`;
+const ventaHtmlV = v => `<div class="caja"><small>Venta del ${esc(fechaCorta(v.fecha))} · ${esc(new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" }))}</small><b>${esc(cliTxtV(v))}</b><br>${esc(v.items.map(itemTxt).join(" · "))}<br><b>${esc(sol(montoVenta(v)))}</b></div>`;
 async function cargarAvisos() {
   if (!sesion) return;
   try {
@@ -638,6 +649,8 @@ $("guardar").onclick = async () => {
   if (menor) return precioMenor(menor);
   const igual = items.find(x => x.mod && !(precioDe(x) > x.orig));
   if (igual) return aviso($("msg"), "mal", `El nuevo precio de “${igual.nombre}” debe ser mayor a ${sol(igual.orig)}, o desmarca “Modificar precio”.`);
+  const sinModo = modosOn && items.find(x => !x.modo);
+  if (sinModo) { items.forEach(x => x.falta = true); pintarItems(); return aviso($("msg"), "mal", `Indica si “${sinModo.nombre}” es preventa o venta cerrada.`); }
   const descuento = descDe();
   if ($("tieneDesc").checked && !(descuento > 0)) return aviso($("msg"), "mal", "Escribe el monto del descuento o desmarca “¿Tiene descuento?”.");
   if (descuento > montoDe(items)) return aviso($("msg"), "mal", "El descuento no puede ser mayor que el subtotal.");
@@ -651,14 +664,14 @@ $("guardar").onclick = async () => {
   if (ok.valor !== "ok") { guardando = false; return; }
   $("guardar").disabled = true; aviso($("msg"), "", "");
   try {
-    const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, filas: x.filas, precio: precioDe(x), cant: x.cant })), descuento }) });
+    const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, filas: x.filas, precio: precioDe(x), cant: x.cant, modo: x.modo })), descuento }) });
     if (r.estado === "pendiente") aviso($("msg"), "pend", `Guardada como pendiente: ${r.nota}. El administrador la tiene que aprobar.`);
     else aviso($("msg"), "ok", `Venta guardada: ${resumenTxt(cuenta(items))} · ${sol(montoDe(items) - descuento)}${descuento ? ` (con descuento de ${sol(descuento)})` : ""}.`);
     items = []; $("tieneDesc").checked = false; $("desc").value = ""; $("descBox").hidden = true; pintarItems(); $("cliente").value = ""; aviso($("cliMsg"), "", "");
     cargarHoy();
   } catch (e) {
     if (e.status === 401) { aviso($("msg"), "mal", "Tu PIN cambió o expiró. Vuelve a entrar."); setTimeout(() => $("salir").click(), 1500); }
-    else aviso($("msg"), "mal", e.message);
+    else { aviso($("msg"), "mal", e.message); if (!modosOn) cargarHoy(); }
   } finally { guardando = false; $("guardar").disabled = false; }
 };
 
@@ -666,6 +679,7 @@ $("guardar").onclick = async () => {
 async function cargarHoy() {
   try {
     const r = await api("/api/hoy");
+    if (!modosOn && r.modos) { modosOn = true; pintarItems(); }
     const vs = r.ventas.map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
     const validas = vs.filter(v => v.estado === "aprobada");
     $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
@@ -676,7 +690,7 @@ async function cargarHoy() {
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
       return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}${v.anul_estado === "solicitada" || v.anul_estado === "reclamada" ? `<span class="est proceso">anulación en revisión</span>` : ""}
-        <small>${esc(v.items.map(x => `${x.cant}× ${x.nombre}`).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${esc(sol(montoVenta(v)))}<br><small>${esc(resumenTxt(cuenta(v.items)))}${+v.descuento ? `<br>desc. −${esc(sol(v.descuento))}` : ""}</small></div></li>`;
+        <small>${esc(v.items.map(itemTxt).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${esc(sol(montoVenta(v)))}<br><small>${esc(resumenTxt(cuenta(v.items)))}${+v.descuento ? `<br>desc. −${esc(sol(v.descuento))}` : ""}</small></div></li>`;
     }).join("") : `<li><div class="q"><small>Todavía no registras ventas hoy.</small></div></li>`;
   } catch (e) {
     if (e.status === 401) $("salir").click();

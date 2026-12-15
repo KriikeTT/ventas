@@ -7,6 +7,7 @@
   La tabla se crea sola en la primera petición.
 */
 const VENDEDORAS = ["Naye", "Bri"];
+const MODOS = ["preventa", "cerrada"];   // tipo de venta de cada producto
 
 const SQL_TABLA = `CREATE TABLE IF NOT EXISTS ventas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -170,8 +171,11 @@ export default {
         cant: Math.max(1, Math.min(50, parseInt(x.cant, 10) || 1)),
         filas: String(x.filas || "").slice(0, 10),
         precio: Math.round(Math.max(0, Math.min(20000, Number(x.precio) || 0)) * 100) / 100,   // precio unitario en soles
+        modo: MODOS.includes(x.modo) ? x.modo : "",   // preventa | cerrada (las ventas antiguas no lo tienen)
       })).filter(x => x.nombre);
       if (!items.length) return json({ error: "Agrega al menos un producto." }, 400);
+      const sinModo = items.find(x => !x.modo);
+      if (sinModo) return json({ error: `Indica si “${sinModo.nombre}” es preventa o venta cerrada. Si no ves la opción, recarga la página.` }, 400);
       // Precio: nunca menor al original (solo se puede modificar a un precio mayor); escrito a mano → mayor a 0
       const cat = await leerCatalogo();
       for (const x of items) {
@@ -220,7 +224,7 @@ export default {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
       const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento, anul_estado FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
         .bind(vendedora, fechaPeru()).all();
-      return json({ fecha: fechaPeru(), ventas: results });
+      return json({ fecha: fechaPeru(), ventas: results, modos: MODOS });   // "modos" le avisa a la página que ya puede pedir preventa / venta cerrada
     }
 
     // Notificaciones de la vendedora: anulaciones por responder y resultados de sus reclamos

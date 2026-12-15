@@ -174,7 +174,9 @@
         </div>
         <input class="in" type="date" id="desde" aria-label="Desde"> <input class="in" type="date" id="hasta" aria-label="Hasta">
         <select id="vend" aria-label="Vendedora"><option value="">Todas</option></select>
+        <select id="modo" aria-label="Tipo de venta"><option value="">Preventa y venta cerrada</option><option value="preventa">Solo preventa</option><option value="cerrada">Solo venta cerrada</option><option value="sin">Sin clasificar</option></select>
       </div>
+      <div class="muted" id="modoNota" style="margin-bottom:12px" hidden></div>
       <div class="stats" id="stats"></div>
     </section>
 
@@ -209,7 +211,7 @@
         <button class="btn" data-x="descuentos">Descuentos</button>
         <button class="btn" data-x="asistencia">Asistencia</button>
       </div>
-      <p class="muted" style="margin:10px 0 0">Usa las fechas y la vendedora elegidas arriba. Los resúmenes cuentan solo ventas aprobadas. “Asistencia” descarga el periodo elegido en Asistencia por persona.</p>
+      <p class="muted" style="margin:10px 0 0">Usa las fechas, la vendedora y el tipo de venta (preventa / venta cerrada) elegidos arriba. Los resúmenes cuentan solo ventas aprobadas. “Asistencia” descarga el periodo elegido en Asistencia por persona.</p>
     </section>
 
     <section class="card">
@@ -282,8 +284,31 @@ async function cargar(inicial) {
   const qs = new URLSearchParams({ desde: $("desde").value, hasta: $("hasta").value, vendedora: $("vend").value });
   datos = await api("/api/admin/ventas?" + qs);
   datos.ventas.forEach(v => v.items = JSON.parse(v.items || "[]"));
+  datos.todas = datos.ventas;   // ventas completas; datos.ventas queda con el filtro de tipo de venta
   datos.pendientes.forEach(v => v.items = JSON.parse(v.items || "[]"));
   datos.anulaciones = (datos.anulaciones || []).map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
+  filtrarModo();
+}
+/* Tipo de venta por producto (preventa / venta cerrada). Las ventas anteriores a esta opción quedan "Sin clasificar".
+   Al filtrar, cada venta muestra solo los productos de ese tipo y la parte del descuento que les toca según su monto. */
+const MODO = { preventa: "Preventa", cerrada: "Venta cerrada", sin: "Sin clasificar" };
+const modoDe = x => x.modo === "preventa" || x.modo === "cerrada" ? x.modo : "sin";
+const modosTxt = v => Object.keys(MODO).filter(m => v.items.some(x => modoDe(x) === m)).map(m => MODO[m]).join(" y ");
+function parteModo(v, m) {
+  const items = v.items.filter(x => modoDe(x) === m); if (!items.length) return null;
+  const sub = montoDe(v.items), d = +v.descuento || 0; let acum = 0, antes = 0;
+  for (const k of Object.keys(MODO)) {   // redondeo acumulado: las partes suman exactamente el descuento
+    const hasta = acum + montoDe(v.items.filter(x => modoDe(x) === k));
+    if (k === m) { antes = acum; acum = hasta; break; } acum = hasta;
+  }
+  const c = n => sub ? Math.round(d * n / sub * 100) : 0;
+  return { ...v, items, descuento: (c(acum) - c(antes)) / 100 };
+}
+function filtrarModo() {
+  const m = $("modo").value;
+  datos.ventas = m ? datos.todas.map(v => parteModo(v, m)).filter(Boolean) : datos.todas;
+  $("modoNota").hidden = !m;
+  $("modoNota").textContent = m ? `Mostrando solo productos: ${MODO[m]}.${m === "sin" ? " Son las ventas registradas antes de existir esta opción." : " Si una venta tiene de los dos tipos, se cuenta solo la parte filtrada."}` : "";
   pintar();
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
@@ -300,7 +325,7 @@ const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0)
 const montoVenta = v => Math.max(0, montoDe(v.items) - (+v.descuento || 0));   // total cobrado: productos menos descuento (combos)
 const descTxt = v => +v.descuento ? ` · desc. −${sol(v.descuento)}` : "";
 const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera"), o.portaplaca && pl(o.portaplaca, "portaplaca")].filter(Boolean).join(" · ") || "0 pisos";
-const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}`).join(" · ");
+const modTxt = v => v.items.map(x => `${x.cant}× ${x.nombre}${x.cod ? " (" + x.cod + ")" : ""}${x.modo ? " – " + MODO[modoDe(x)] : ""}`).join(" · ");
 
 function pintar() {
   const P = datos.pendientes;
@@ -385,7 +410,7 @@ async function resolverReclamo(v, procede) {
   if (r.valor !== "ok") return;
   await api("/api/admin/reclamo", { method: "POST", body: JSON.stringify({ id: v.id, procede, detalle: r.texto }) });
 }
-const buscarVenta = id => [...(datos.ventas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
+const buscarVenta = id => [...(datos.todas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
 document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-anular], button[data-rec]"); if (!b) return;
   const v = buscarVenta(+(b.dataset.anular || b.dataset.aid)); if (!v) return;
@@ -410,6 +435,7 @@ $("rangos").onclick = e => {
 };
 ["desde", "hasta"].forEach(id => $(id).onchange = () => { [...$("rangos").children].forEach(x => x.classList.remove("on")); cargar(); });
 $("vend").onchange = () => cargar();
+$("modo").onchange = () => { if (datos) filtrarModo(); };
 
 /* ===== Dashboard semana a semana (últimas 12 semanas, lunes a domingo) ===== */
 const COLORES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
@@ -627,12 +653,12 @@ function bajar(nombre, filas) {
 }
 document.querySelector("[data-x]").parentElement.onclick = e => {
   const b = e.target.closest("[data-x]"); if (!b || !datos) return;
-  const t = b.dataset.x, V = datos.ventas, vend = $("vend").value || "todas";
+  const t = b.dataset.x, V = datos.ventas, vend = ($("vend").value || "todas") + ({ preventa: "_preventa", cerrada: "_venta-cerrada", sin: "_sin-clasificar" }[$("modo").value] || "");
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
-    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera", portaplaca: "Portaplaca" }[catDe(x.nombre)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
-      if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
+    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Tipo de venta", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
+    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera", portaplaca: "Portaplaca" }[catDe(x.nombre)], MODO[modoDe(x)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
+      if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", modosTxt(v), "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
     });
     return bajar(`ventas_detalle_${suf}`, f);
   }
@@ -643,16 +669,16 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
     return bajar(`asistencia_${a}_al_${b}.csv`, f);
   }
   if (t === "descuentos") {
-    const f = [["Fecha", "Hora", "Vendedora", "Cliente", "Productos", "Precio lista (S/)", "Descuento (S/)", "% descuento", "Monto cobrado (S/)"]];
-    V.filter(v => v.estado === "aprobada" && +v.descuento > 0).slice().reverse().forEach(v => { const lst = montoDe(v.items); f.push([ddmm(v.fecha), hora(v), v.vendedora, cliTxt(v), modTxt(v), lst.toFixed(2), (+v.descuento).toFixed(2), lst ? (v.descuento / lst * 100).toFixed(1) : "0", montoVenta(v).toFixed(2)]); });
+    const f = [["Fecha", "Hora", "Vendedora", "Cliente", "Productos", "Tipo de venta", "Precio lista (S/)", "Descuento (S/)", "% descuento", "Monto cobrado (S/)"]];
+    V.filter(v => v.estado === "aprobada" && +v.descuento > 0).slice().reverse().forEach(v => { const lst = montoDe(v.items); f.push([ddmm(v.fecha), hora(v), v.vendedora, cliTxt(v), modTxt(v), modosTxt(v), lst.toFixed(2), (+v.descuento).toFixed(2), lst ? (v.descuento / lst * 100).toFixed(1) : "0", montoVenta(v).toFixed(2)]); });
     return bajar(`ventas_descuentos_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
   const g = {};
-  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [], m: 0, d: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Portaplacas", "Descuentos (S/)", "Monto cobrado (S/)"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, c.portaplaca, g[k].d.toFixed(2), g[k].m.toFixed(2)]); });
+  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [], m: 0, d: 0, preventa: 0, cerrada: 0, sin: 0 }; o.n++; Object.keys(MODO).forEach(q => { const p = parteModo(v, q); if (p) o[q] += montoVenta(p); }); o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Portaplacas", "Descuentos (S/)", "Monto cobrado (S/)", "Preventa (S/)", "Venta cerrada (S/)", "Sin clasificar (S/)"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, c.portaplaca, g[k].d.toFixed(2), g[k].m.toFixed(2), g[k].preventa.toFixed(2), g[k].cerrada.toFixed(2), g[k].sin.toFixed(2)]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 
