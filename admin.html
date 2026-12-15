@@ -84,6 +84,7 @@
   .tabla td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
   .wrap{overflow-x:auto}
   .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;white-space:nowrap}
+  .est.t-cerrada{background:var(--field);color:var(--ink)} .est.t-pcerrada{background:var(--accent-soft);color:var(--accent-text)} .est.t-preventa{background:var(--pend-soft);color:var(--pend)}
   .est.aprobada{background:var(--accent-soft);color:var(--accent-text)} .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
   .pend{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .pend .q{flex:1;min-width:220px}
@@ -99,6 +100,19 @@
   .akpi div{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
   .akpi small{display:block;color:var(--muted);font-size:.75rem}
   .akpi b{font-size:1.15rem}
+  .pago{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+  .pago h4{margin:0 0 4px;font-size:.95rem}
+  .pago .lin{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+  .pago .lin small{display:block;color:var(--muted);font-size:.76rem}
+  .pago .lin b{white-space:nowrap}
+  .pago .tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-top:10px;font-weight:700}
+  .pago .tot b{font-size:1.3rem;color:var(--accent-text);white-space:nowrap}
+  .pago .ojo{color:var(--pend);font-size:.78rem;margin-top:8px}
+  @media (min-width:900px){
+    .apers .cols{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;align-items:start}
+    .apers .akpi{grid-template-columns:repeat(3,1fr)}
+    .pago{margin-top:0}
+  }
   .abars{position:relative;margin-top:10px}
   .abars svg{display:block;width:100%;height:auto}
   .abars .eje{fill:var(--muted);font-size:10px}
@@ -174,7 +188,7 @@
         </div>
         <input class="in" type="date" id="desde" aria-label="Desde"> <input class="in" type="date" id="hasta" aria-label="Hasta">
         <select id="vend" aria-label="Vendedora"><option value="">Todas</option></select>
-        <select id="modo" aria-label="Tipo de venta"><option value="">Preventa y venta cerrada</option><option value="preventa">Solo preventa</option><option value="cerrada">Solo venta cerrada</option><option value="sin">Sin clasificar</option></select>
+        <select id="modo" aria-label="Tipo de venta"><option value="">Todos los tipos de venta</option><option value="cerrada">Venta cerrada</option><option value="pcerrada">Preventa Cerrada</option><option value="preventa">Preventa (por cerrar)</option><option value="sin">Sin clasificar</option></select>
       </div>
       <div class="muted" id="modoNota" style="margin-bottom:12px" hidden></div>
       <div class="stats" id="stats"></div>
@@ -193,7 +207,7 @@
 
     <section class="card" id="asisDash">
       <div class="fila" style="justify-content:space-between;margin-bottom:10px">
-        <h2 style="margin:0">Asistencia por persona</h2>
+        <h2 style="margin:0">Asistencia y pagos por persona</h2>
         <div class="fila" id="aTipo"><button class="btn on" data-t="semana">Semanal</button><button class="btn" data-t="quincena">Quincenal</button><button class="btn" data-t="mes">Mensual</button></div>
       </div>
       <div class="fila anav"><button class="btn" id="aPrev" aria-label="Periodo anterior">‹</button><b id="aLbl"></b><button class="btn" id="aSig" aria-label="Periodo siguiente">›</button><button class="btn" id="aHoy">Actual</button></div>
@@ -210,8 +224,9 @@
         <button class="btn" data-x="mes">Resumen mensual</button>
         <button class="btn" data-x="descuentos">Descuentos</button>
         <button class="btn" data-x="asistencia">Asistencia</button>
+        <button class="btn" data-x="pagos">Pagos</button>
       </div>
-      <p class="muted" style="margin:10px 0 0">Usa las fechas, la vendedora y el tipo de venta (preventa / venta cerrada) elegidos arriba. Los resúmenes cuentan solo ventas aprobadas. “Asistencia” descarga el periodo elegido en Asistencia por persona.</p>
+      <p class="muted" style="margin:10px 0 0">Usa las fechas, la vendedora y el tipo de venta (preventa / venta cerrada) elegidos arriba. Los resúmenes cuentan solo ventas aprobadas; la preventa suma recién el día que se cierra. “Asistencia” y “Pagos” descargan el periodo elegido en Asistencia y pagos por persona.</p>
     </section>
 
     <section class="card">
@@ -289,26 +304,19 @@ async function cargar(inicial) {
   datos.anulaciones = (datos.anulaciones || []).map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
   filtrarModo();
 }
-/* Tipo de venta por producto (preventa / venta cerrada). Las ventas anteriores a esta opción quedan "Sin clasificar".
-   Al filtrar, cada venta muestra solo los productos de ese tipo y la parte del descuento que les toca según su monto. */
-const MODO = { preventa: "Preventa", cerrada: "Venta cerrada", sin: "Sin clasificar" };
-const modoDe = x => x.modo === "preventa" || x.modo === "cerrada" ? x.modo : "sin";
-const modosTxt = v => Object.keys(MODO).filter(m => v.items.some(x => modoDe(x) === m)).map(m => MODO[m]).join(" y ");
-function parteModo(v, m) {
-  const items = v.items.filter(x => modoDe(x) === m); if (!items.length) return null;
-  const sub = montoDe(v.items), d = +v.descuento || 0; let acum = 0, antes = 0;
-  for (const k of Object.keys(MODO)) {   // redondeo acumulado: las partes suman exactamente el descuento
-    const hasta = acum + montoDe(v.items.filter(x => modoDe(x) === k));
-    if (k === m) { antes = acum; acum = hasta; break; } acum = hasta;
-  }
-  const c = n => sub ? Math.round(d * n / sub * 100) : 0;
-  return { ...v, items, descuento: (c(acum) - c(antes)) / 100 };
-}
+/* Tipo de venta. El servidor entrega cada venta dividida en partes (v.etapa), con su parte del descuento:
+   cerrada | pcerrada (Preventa Cerrada, con fecha del cierre) | preventa (por cerrar: no suma en los totales) | sin (ventas anteriores a esta opción) */
+const MODO = { cerrada: "Venta cerrada", pcerrada: "Preventa Cerrada", preventa: "Preventa", sin: "Sin clasificar" };
+const modoDe = x => x.modo === "preventa" ? (x.cerrada ? "pcerrada" : "preventa") : x.modo === "cerrada" ? "cerrada" : "sin";
+const etapa = v => v.etapa || "sin";
+const nV = lista => new Set(lista.map(v => v.id)).size;   // una venta dividida en partes se cuenta una sola vez
+const contables = () => datos.ventas.filter(v => v.estado === "aprobada" && ($("modo").value === "preventa" || etapa(v) !== "preventa"));
+const unidades = lista => lista.reduce((s, v) => s + v.items.reduce((t, x) => t + (+x.cant || 0), 0), 0);
 function filtrarModo() {
   const m = $("modo").value;
-  datos.ventas = m ? datos.todas.map(v => parteModo(v, m)).filter(Boolean) : datos.todas;
+  datos.ventas = m ? datos.todas.filter(v => etapa(v) === m) : datos.todas;
   $("modoNota").hidden = !m;
-  $("modoNota").textContent = m ? `Mostrando solo productos: ${MODO[m]}.${m === "sin" ? " Son las ventas registradas antes de existir esta opción." : " Si una venta tiene de los dos tipos, se cuenta solo la parte filtrada."}` : "";
+  $("modoNota").textContent = m ? `Mostrando solo: ${MODO[m]}. ${{ sin: "Son las ventas registradas antes de existir esta opción.", preventa: "Aún no se cuentan como venta; aquí ves cuánto suman las registradas en estas fechas.", pcerrada: "Se cuentan en la fecha en que se cerraron.", cerrada: "Si una venta tiene varios tipos, se cuenta solo esta parte." }[m]}` : "";
   pintar();
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
@@ -336,17 +344,19 @@ function pintar() {
   pintarAnulaciones();
   pintarDescuentos();
 
-  const V = datos.ventas, ap = V.filter(v => v.estado === "aprobada");
+  const V = datos.ventas, ap = contables(), abiertas = V.filter(v => v.estado === "aprobada" && etapa(v) === "preventa"), pcer = ap.filter(v => etapa(v) === "pcerrada");
+  const suma = L => L.reduce((s, v) => s + montoVenta(v), 0), filtro = $("modo").value;
   const porV = {};
-  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { n: 0, it: [], m: 0 }; o.n++; o.it.push(...v.items); o.m += montoVenta(v); });
+  ap.forEach(v => { const o = porV[v.vendedora] = porV[v.vendedora] || { v: [], it: [], m: 0 }; o.v.push(v); o.it.push(...v.items); o.m += montoVenta(v); });
   const extra = c => [c.correlluvia && pl(c.correlluvia, "correlluvia"), c.pisadera && pl(c.pisadera, "pisadera"), c.portaplaca && pl(c.portaplaca, "portaplaca")].filter(Boolean).map(s => " · " + s).join("");
   const T = cuenta(ap.flatMap(v => v.items));
-  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(ap.reduce((s, v) => s + montoVenta(v), 0)))}</b><small>${T.piso} pisos · ${ap.length} ventas aprobadas${extra(T)}</small></div>` +
-    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(o.m))}</b><small>${c.piso} pisos · ${o.n} ventas${extra(c)}</small></div>`; }).join("");
+  $("stats").innerHTML = `<div class="stat"><small>Total · ${esc(ddmm($("desde").value))} al ${esc(ddmm($("hasta").value))}</small><b>${esc(sol(ap.reduce((s, v) => s + montoVenta(v), 0)))}</b><small>${T.piso} pisos · ${nV(ap)} ventas aprobadas${extra(T)}</small></div>` +
+    Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(o.m))}</b><small>${c.piso} pisos · ${nV(o.v)} ventas${extra(c)}</small>${filtro ? "" : `<br><small>Preventa Cerrada: ${unidades(pcer.filter(v => v.vendedora === k))} · por cerrar: ${unidades(abiertas.filter(v => v.vendedora === k))}</small>`}</div>`; }).join("") +
+    (filtro ? "" : `<div class="stat"><small>Preventa Cerrada · ya incluida en el total</small><b>${esc(sol(suma(pcer)))}</b><small>${pl(unidades(pcer), "producto")}</small></div><div class="stat"><small>Preventas por cerrar · no suman</small><b>${esc(sol(suma(abiertas)))}</b><small>${pl(unidades(abiertas), "producto")}</small></div>`);
 
-  $("nVentas").textContent = `(${V.length})`;
+  $("nVentas").textContent = `(${nV(V)})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${v.etapa && v.etapa !== "sin" ? `<br><span class="est t-${v.etapa}">${MODO[v.etapa]}</span>` : ""}${v.etapa === "pcerrada" ? `<br><span class="muted">registrada el ${esc(ddmm(v.fechaReg))}</span>` : ""}${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
     <td class="h-m">${v.estado === "aprobada" ? (enCurso(v) ? "" : `<button class="btn no" data-anular="${v.id}" style="padding:4px 8px;font-size:.78rem">Anular</button>`) : v.estado === "anulada" ? "" : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
@@ -410,14 +420,17 @@ async function resolverReclamo(v, procede) {
   if (r.valor !== "ok") return;
   await api("/api/admin/reclamo", { method: "POST", body: JSON.stringify({ id: v.id, procede, detalle: r.texto }) });
 }
-const buscarVenta = id => [...(datos.todas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
+const buscarVenta = id => {   // siempre la venta completa, aunque la tabla muestre solo una parte
+  const v = [...(datos.todas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
+  return v && v.full ? { ...v, ...v.full, items: JSON.parse(v.full.items) } : v;
+};
 document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-anular], button[data-rec]"); if (!b) return;
   const v = buscarVenta(+(b.dataset.anular || b.dataset.aid)); if (!v) return;
   b.disabled = true;
   try {
     if (b.dataset.anular) await pedirAnulacion(v); else await resolverReclamo(v, b.dataset.rec === "1");
-    await cargar(); cargarSemanas().catch(() => {});
+    await cargar(); cargarSemanas().catch(() => {}); cargarAsistenciaAdm();
   } catch (er) { alert(er.status === 404 ? "Falta actualizar el servidor (Worker) para usar las anulaciones." : er.message); }
   finally { b.disabled = false; }
 });
@@ -425,7 +438,7 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-id]"); if (!b) return;
   if (b.dataset.e === "rechazada" && !confirm("¿Rechazar esta venta? (cliente repetido)")) return;
   b.disabled = true;
-  try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); cargarSemanas().catch(() => {}); }
+  try { await api("/api/admin/estado", { method: "POST", body: JSON.stringify({ id: +b.dataset.id, estado: b.dataset.e }) }); await cargar(); cargarSemanas().catch(() => {}); cargarAsistenciaAdm(); }
   catch (er) { alert(er.message); b.disabled = false; }
 });
 $("rangos").onclick = e => {
@@ -457,13 +470,14 @@ async function cargarSemanas() {
   // semana pasada solo hasta el mismo día de la semana que hoy, para comparar parejo con la semana en curso
   const dia = (deIso(hoy).getUTCDay() + 6) % 7, corte = sumar(ws[10], dia);
   const parc = Object.fromEntries(series.map(s => [s, { monto: 0, pisos: 0, ventas: 0 }]));
+  const vistas = new Set(), nueva = k => !vistas.has(k) && !!vistas.add(k);   // una venta con varias partes cuenta una vez por semana
   r.ventas.forEach(v => {
-    if (v.estado !== "aprobada") return;
+    if (v.estado !== "aprobada" || v.etapa === "preventa") return;
     const it = JSON.parse(v.items || "[]"), k = ws.indexOf(lunes(v.fecha)); if (k < 0) return;
     const m = montoVenta({ items: it, descuento: v.descuento }), p = cuenta(it).piso;
     ["Total", v.vendedora].forEach(s => {
-      const o = val[s] && val[s][k]; if (o) { o.monto += m; o.pisos += p; o.ventas++; }
-      const q = k === 10 && v.fecha <= corte && parc[s]; if (q) { q.monto += m; q.pisos += p; q.ventas++; }
+      const o = val[s] && val[s][k]; if (o) { o.monto += m; o.pisos += p; if (nueva(`${s}|${k}|${v.id}`)) o.ventas++; }
+      const q = k === 10 && v.fecha <= corte && parc[s]; if (q) { q.monto += m; q.pisos += p; if (nueva(`p|${s}|${v.id}`)) q.ventas++; }
     });
   });
   sem = { ws, series, val, parc, dia }; pintarSemanas();
@@ -534,15 +548,15 @@ const pct = (a, b) => b ? (a / b * 100).toLocaleString("es-PE", { maximumFractio
 function pintarDescuentos() {
   const vends = datos.vendedoras || [];
   const colorV = v => COLORES[(vends.indexOf(v) + 1) % COLORES.length] || COLORES[1];   // mismos colores que "Semana a semana"
-  const ap = datos.ventas.filter(v => v.estado === "aprobada"), con = ap.filter(v => +v.descuento > 0);
+  const ap = contables(), con = ap.filter(v => +v.descuento > 0);
   const desde = $("desde").value, hasta = $("hasta").value;
   $("descRango").textContent = `· ${ddmm(desde)} al ${ddmm(hasta)}, ventas aprobadas`;
   // KPIs: total y una tarjeta por vendedora
   const kpi = (titulo, lista, color) => {
     const c = lista.filter(v => +v.descuento > 0), d = c.reduce((s, v) => s + +v.descuento, 0), lst = lista.reduce((s, v) => s + montoDe(v.items), 0);
     return `<div class="stat"${color ? ` style="border-top:4px solid ${color}"` : ""}><small>${esc(titulo)} · descuentos</small><b>${esc(sol(d))}</b>
-      <small>${c.length} de ${pl(lista.length, "venta")} con descuento (${pct(c.length, lista.length)})</small><br>
-      <small>${pct(d, lst)} de lo vendido a precio lista${c.length ? ` · promedio ${esc(sol(d / c.length))}` : ""}</small></div>`;
+      <small>${nV(c)} de ${pl(nV(lista), "venta")} con descuento (${pct(nV(c), nV(lista))})</small><br>
+      <small>${pct(d, lst)} de lo vendido a precio lista${c.length ? ` · promedio ${esc(sol(d / nV(c)))}` : ""}</small></div>`;
   };
   const enFiltro = $("vend").value ? [$("vend").value] : vends;
   $("descKpi").innerHTML = ($("vend").value ? "" : kpi("Total", ap)) + enFiltro.map(v => kpi(v, ap.filter(x => x.vendedora === v), colorV(v))).join("");
@@ -571,7 +585,7 @@ function pintarDescuentos() {
     const tip = $("descTip"), svg = $("descGraf").querySelector("svg");
     const ver = e => {
       const z = e.target.closest(".zona"); if (!z) { tip.hidden = true; return; }
-      const k = z.dataset.k, cnt = v => con.filter(x => x.vendedora === v && (porSem ? lunes(x.fecha) : x.fecha) === k).length;
+      const k = z.dataset.k, cnt = v => nV(con.filter(x => x.vendedora === v && (porSem ? lunes(x.fecha) : x.fecha) === k));
       tip.innerHTML = `<b>${porSem ? `Semana del ${esc(ddmm(k))}` : esc(ddmm(k))}</b>` + enFiltro.map(v => `<div><i style="background:${colorV(v)}"></i>${esc(v)}: <b>${esc(sol((val[k] || {})[v] || 0))}</b> <span class="muted">(${pl(cnt(v), "venta")})</span></div>`).join("");
       tip.hidden = false;
       const r = $("descGraf").getBoundingClientRect(), zx = z.getBoundingClientRect().left - r.left;
@@ -579,7 +593,7 @@ function pintarDescuentos() {
     };
     svg.onmousemove = ver; svg.onclick = ver; svg.onmouseleave = () => tip.hidden = true;
   }
-  $("descN").textContent = con.length;
+  $("descN").textContent = nV(con);
   $("descTabla").innerHTML = con.map(v => { const lst = montoDe(v.items); return `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td><i style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;background:${colorV(v.vendedora)}"></i>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td><td>${esc(modTxt(v))}</td>
     <td style="white-space:nowrap">${esc(sol(lst))}</td><td style="white-space:nowrap" class="baja">−${esc(sol(v.descuento))}</td><td>${pct(+v.descuento, lst)}</td><td style="white-space:nowrap"><b>${esc(sol(montoVenta(v)))}</b></td></tr>`; }).join("");
 }
@@ -588,6 +602,19 @@ addEventListener("resize", () => { clearTimeout(window._rd); window._rd = setTim
 let aTipo = "semana", aRef = null, asisDatos = null;
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/* Pago por vendedora: lo calcula el servidor. Las tarifas no están en esta página: llegan solo con la clave de administrador */
+const horasDe = r => (new Date(r.salida) - new Date(r.entrada)) / 3600e3;
+const CAT_TXT = { piso: "Pisos", pisadera: "Pisaderas", portaplaca: "Portaplacas", correlluvia: "Correlluvias" };
+function pagoHtml(v) {
+  const p = asisDatos.pagos && asisDatos.pagos[v];
+  if (!p) return `<div class="pago"><h4>💵 Pago a realizar</h4><div class="ojo">${asisDatos.faltaTarifas ? "Falta registrar las tarifas en el servidor." : "Falta actualizar el servidor (Worker) para ver los pagos."}</div></div>`;
+  const lin = (t, d, n) => `<div class="lin"><span>${t}<small>${esc(d)}</small></span><b>${esc(sol(n))}</b></div>`;
+  const ojo = [p.sinSalida && `No incluye ${pl(p.sinSalida, "día")} sin salida registrada.`, p.revision && `Incluye ${pl(p.revision, "venta")} con anulación en proceso.`, p.abiertas && `No incluye ${pl(p.abiertas, "producto")} en preventa por cerrar.`].filter(Boolean).join(" ");
+  return `<div class="pago"><h4>💵 Pago a realizar</h4>` + lin("Horas trabajadas", `${horas(p.min / 60)} × S/ ${p.tarifaHora}`, p.horas) +
+    p.lineas.map(l => lin("Comisión " + CAT_TXT[l.k], `${l.cant} × ${sol(l.tarifa)}`, l.monto)).join("") +
+    (p.pcerradas ? `<div class="muted" style="margin-top:8px">Incluye ${pl(p.pcerradas, "producto")} de Preventa Cerrada.</div>` : "") +
+    `<div class="tot"><span>Total a pagar</span><b>${esc(sol(p.total))}</b></div>${ojo ? `<div class="ojo">⚠️ ${esc(ojo)}</div>` : ""}</div>`;
+}
 const finMes = s => { const d = deIso(s.slice(0, 8) + "01"); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return iso(d); };
 function periodoA() {
   const r = aRef || hoy;
@@ -607,8 +634,12 @@ async function cargarAsistenciaAdm() {
   const [a, b] = periodoA();
   $("aLbl").textContent = aTipo === "mes" ? `${MESES[+a.slice(5, 7) - 1]} ${a.slice(0, 4)}` : `${ddmm(a)} al ${ddmm(b)}`;
   $("aSig").disabled = b >= hoy && (aRef || hoy) >= a;
-  try { asisDatos = await api(`/api/admin/asistencia?desde=${a}&hasta=${b}`); $("aMsg").hidden = true; }
-  catch (e) { asisDatos = null; $("aPersonas").innerHTML = ""; $("aMsg").textContent = e.status === 404 ? "Falta actualizar el servidor (Worker) para ver la asistencia." : e.message; $("aMsg").hidden = false; return; }
+  const vigente = () => periodoA().join() === a + "," + b;   // si ya se cambió de periodo, se descarta esta respuesta
+  try {
+    const [as, pg] = await Promise.all([api(`/api/admin/asistencia?desde=${a}&hasta=${b}`), api(`/api/admin/pagos?desde=${a}&hasta=${b}`).catch(e => { if (e.status === 404) return {}; throw e; })]);
+    if (!vigente()) return;
+    asisDatos = { ...as, pagos: pg.pagos, faltaTarifas: pg.faltaTarifas }; $("aMsg").hidden = true;
+  } catch (e) { if (!vigente()) return; asisDatos = null; $("aPersonas").innerHTML = ""; $("aMsg").textContent = e.status === 404 ? "Falta actualizar el servidor (Worker) para ver la asistencia." : e.message; $("aMsg").hidden = false; return; }
   pintarAsistenciaAdm();
 }
 function pintarAsistenciaAdm() {
@@ -617,13 +648,13 @@ function pintarAsistenciaAdm() {
   $("aPersonas").innerHTML = vends.map((v, iv) => {
     const color = COLORES[(iv + 1) % COLORES.length];
     const R = asisDatos.registros.filter(r => r.vendedora === v), porDia = Object.fromEntries(R.map(r => [r.fecha, r]));
-    const comp = R.filter(r => r.salida), hrs = r => (new Date(r.salida) - new Date(r.entrada)) / 3600e3;
+    const comp = R.filter(r => r.salida), hrs = horasDe;
     const tot = comp.reduce((s, r) => s + hrs(r), 0), sinSal = R.filter(r => !r.salida && r.fecha < hoy).length;
     const prom = arr => arr.length ? hhmm(arr.reduce((s, x) => s + x, 0) / arr.length) : "—";
     const kpi = [["Días trabajados", `${R.length} de ${dias.filter(d => d <= hoy).length}`], ["Horas totales", comp.length ? horas(tot) : "—"], ["Promedio por día", comp.length ? horas(tot / comp.length) : "—"],
       ["Ingreso promedio", prom(R.map(r => minLima(r.entrada)))], ["Salida promedio", prom(comp.map(r => minLima(r.salida)))], ["Sin salida registrada", String(sinSal)]];
     // Barras: horas por día
-    const W = Math.max(320, ($("aPersonas").clientWidth || 700) - 26), H = 150, m = { l: 34, r: 6, t: 8, b: 22 };
+    const W = Math.max(320, ($("aPersonas").clientWidth || 700) - 26 - (matchMedia("(min-width:900px)").matches ? 304 : 0)), H = 150, m = { l: 34, r: 6, t: 8, b: 22 };
     const maxH = Math.max(10, ...comp.map(hrs)), tope = Math.ceil(maxH / 2) * 2, bw = (W - m.l - m.r) / dias.length, y = h => m.t + (H - m.t - m.b) * (1 - h / tope);
     let g = ""; for (let h = 0; h <= tope; h += tope / 4) g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(h)}" y2="${y(h)}"/><text class="eje" x="${m.l - 4}" y="${y(h) + 3}" text-anchor="end">${h}h</text>`;
     const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l) / 38)));
@@ -635,10 +666,10 @@ function pintarAsistenciaAdm() {
     });
     const filas = dias.filter(d => porDia[d] || d <= hoy).map(d => { const r = porDia[d];
       return `<tr><td>${DIAS[deIso(d).getUTCDay()]} ${esc(ddmm(d))}</td><td>${r ? hhmm(minLima(r.entrada)) : '<span class="muted">No registró</span>'}</td><td>${r && r.salida ? hhmm(minLima(r.salida)) : r ? (d < hoy ? '<span class="baja">Sin salida</span>' : '<span class="muted">En jornada</span>') : "—"}</td><td>${r && r.salida ? horas(hrs(r)) : "—"}</td></tr>`; }).join("");
-    return `<div class="apers"><h3><i style="background:${color}"></i>${esc(v)}</h3>
+    return `<div class="apers"><h3><i style="background:${color}"></i>${esc(v)}</h3><div class="cols"><div>
       <div class="akpi">${kpi.map(([t, x]) => `<div><small>${t}</small><b>${esc(x)}</b></div>`).join("")}</div>
       <div class="abars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Horas trabajadas por día de ${esc(v)}">${g}</svg></div>
-      <details><summary class="muted">Ver día por día</summary><div class="wrap"><table class="tabla"><thead><tr><th>Día</th><th>Ingreso</th><th>Salida</th><th>Horas</th></tr></thead><tbody>${filas || '<tr><td colspan="4" class="muted">Sin días en este periodo.</td></tr>'}</tbody></table></div></details></div>`;
+      <details><summary class="muted">Ver día por día</summary><div class="wrap"><table class="tabla"><thead><tr><th>Día</th><th>Ingreso</th><th>Salida</th><th>Horas</th></tr></thead><tbody>${filas || '<tr><td colspan="4" class="muted">Sin días en este periodo.</td></tr>'}</tbody></table></div></details></div>${pagoHtml(v)}</div></div>`;
   }).join("");
 }
 $("aTipo").onclick = e => { const b = e.target.closest("button"); if (!b) return; aTipo = b.dataset.t; [...$("aTipo").children].forEach(x => x.classList.toggle("on", x === b)); aRef = null; cargarAsistenciaAdm(); };
@@ -653,12 +684,12 @@ function bajar(nombre, filas) {
 }
 document.querySelector("[data-x]").parentElement.onclick = e => {
   const b = e.target.closest("[data-x]"); if (!b || !datos) return;
-  const t = b.dataset.x, V = datos.ventas, vend = ($("vend").value || "todas") + ({ preventa: "_preventa", cerrada: "_venta-cerrada", sin: "_sin-clasificar" }[$("modo").value] || "");
+  const t = b.dataset.x, V = datos.ventas, vend = ($("vend").value || "todas") + ({ preventa: "_preventa", cerrada: "_venta-cerrada", sin: "_sin-clasificar", pcerrada: "_preventa-cerrada" }[$("modo").value] || "");
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
-    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Tipo de venta", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota"]];
-    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera", portaplaca: "Portaplaca" }[catDe(x.nombre)], MODO[modoDe(x)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || ""]));
-      if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", modosTxt(v), "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || ""]);
+    const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Tipo de venta", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota", "Fecha de registro"]];
+    V.slice().reverse().forEach(v => { v.items.forEach(x => f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), x.nombre, { piso: "Piso", correlluvia: "Correlluvia", pisadera: "Pisadera", portaplaca: "Portaplaca" }[catDe(x.nombre)], MODO[modoDe(x)], x.cod, x.cant, precioDe(x).toFixed(2), (precioDe(x) * x.cant).toFixed(2), v.estado, v.nota || "", ddmm(v.fechaReg || v.fecha)]));
+      if (+v.descuento) f.push([ddmm(v.fecha), hora(v), v.vendedora, v.tipo, cliTxt(v), "Descuento (combo / precio especial)", "Descuento", MODO[etapa(v)], "", 1, (-v.descuento).toFixed(2), (-v.descuento).toFixed(2), v.estado, v.nota || "", ddmm(v.fechaReg || v.fecha)]);
     });
     return bajar(`ventas_detalle_${suf}`, f);
   }
@@ -668,17 +699,23 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
     asisDatos.registros.forEach(r => f.push([ddmm(r.fecha), DIAS[deIso(r.fecha).getUTCDay()], r.vendedora, hhmm(minLima(r.entrada)), r.salida ? hhmm(minLima(r.salida)) : "Sin salida", r.salida ? ((new Date(r.salida) - new Date(r.entrada)) / 3600e3).toFixed(2) : ""]));
     return bajar(`asistencia_${a}_al_${b}.csv`, f);
   }
+  if (t === "pagos") {
+    if (!asisDatos || !asisDatos.pagos || asisDatos.faltaTarifas) return alert("Los pagos aún no están disponibles.");
+    const [a, b] = periodoA(), f = [["Desde", "Hasta", "Vendedora", "Horas trabajadas", "Costo por hora (S/)", "Pago por horas (S/)", "Pisos", "Comisión pisos (S/)", "Pisaderas", "Comisión pisaderas (S/)", "Portaplacas", "Comisión portaplacas (S/)", "Correlluvias", "Comisión correlluvias (S/)", "Total comisiones (S/)", "Total a pagar (S/)", "Días sin salida (no incluidos)", "De ellos, Preventa Cerrada (productos)", "Preventa por cerrar (productos, no incluidos)"]];
+    asisDatos.vendedoras.forEach(v => { const p = asisDatos.pagos[v]; if (!p) return; f.push([ddmm(a), ddmm(b), v, (p.min / 60).toFixed(2), p.tarifaHora, p.horas.toFixed(2), ...p.lineas.flatMap(l => [l.cant, l.monto.toFixed(2)]), p.comision.toFixed(2), p.total.toFixed(2), p.sinSalida, p.pcerradas, p.abiertas]); });
+    return bajar(`pagos_${a}_al_${b}.csv`, f);
+  }
   if (t === "descuentos") {
     const f = [["Fecha", "Hora", "Vendedora", "Cliente", "Productos", "Tipo de venta", "Precio lista (S/)", "Descuento (S/)", "% descuento", "Monto cobrado (S/)"]];
-    V.filter(v => v.estado === "aprobada" && +v.descuento > 0).slice().reverse().forEach(v => { const lst = montoDe(v.items); f.push([ddmm(v.fecha), hora(v), v.vendedora, cliTxt(v), modTxt(v), modosTxt(v), lst.toFixed(2), (+v.descuento).toFixed(2), lst ? (v.descuento / lst * 100).toFixed(1) : "0", montoVenta(v).toFixed(2)]); });
+    contables().filter(v => +v.descuento > 0).slice().reverse().forEach(v => { const lst = montoDe(v.items); f.push([ddmm(v.fecha), hora(v), v.vendedora, cliTxt(v), modTxt(v), MODO[etapa(v)], lst.toFixed(2), (+v.descuento).toFixed(2), lst ? (v.descuento / lst * 100).toFixed(1) : "0", montoVenta(v).toFixed(2)]); });
     return bajar(`ventas_descuentos_${suf}`, f);
   }
   const clave = v => t === "dia" ? v.fecha : t === "semana" ? lunes(v.fecha) : v.fecha.slice(0, 7);
   const etiqueta = k => t === "dia" ? ddmm(k) : t === "semana" ? `Semana ${ddmm(k)} al ${ddmm(sumar(k, 6))}` : k.split("-").reverse().join("/");
-  const g = {};
-  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { n: 0, it: [], m: 0, d: 0, preventa: 0, cerrada: 0, sin: 0 }; o.n++; Object.keys(MODO).forEach(q => { const p = parteModo(v, q); if (p) o[q] += montoVenta(p); }); o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
-  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Portaplacas", "Descuentos (S/)", "Monto cobrado (S/)", "Preventa (S/)", "Venta cerrada (S/)", "Sin clasificar (S/)"]];
-  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, g[k].n, c.piso, c.correlluvia, c.pisadera, c.portaplaca, g[k].d.toFixed(2), g[k].m.toFixed(2), g[k].preventa.toFixed(2), g[k].cerrada.toFixed(2), g[k].sin.toFixed(2)]); });
+  const g = {}, suman = new Set(contables());
+  V.filter(v => v.estado === "aprobada").forEach(v => { const k = clave(v) + "|" + v.vendedora; const o = g[k] = g[k] || { v: [], it: [], m: 0, d: 0, preventa: 0, pcerrada: 0, cerrada: 0, sin: 0 }; o[etapa(v)] += montoVenta(v); if (!suman.has(v)) return; o.v.push(v); o.it.push(...v.items); o.m += montoVenta(v); o.d += +v.descuento || 0; });
+  const f = [[t === "dia" ? "Día" : t === "semana" ? "Semana" : "Mes", "Vendedora", "Ventas", "Pisos", "Correlluvias", "Pisaderas", "Portaplacas", "Descuentos (S/)", "Monto cobrado (S/)", "Venta cerrada (S/)", "Preventa Cerrada (S/)", "Sin clasificar (S/)", "Preventa por cerrar (S/) - aún no es venta"]];
+  Object.keys(g).sort().forEach(k => { const [p, vd] = k.split("|"); const c = cuenta(g[k].it); f.push([etiqueta(p), vd, nV(g[k].v), c.piso, c.correlluvia, c.pisadera, c.portaplaca, g[k].d.toFixed(2), g[k].m.toFixed(2), g[k].cerrada.toFixed(2), g[k].pcerrada.toFixed(2), g[k].sin.toFixed(2), g[k].preventa.toFixed(2)]); });
   bajar(`ventas_resumen_${t === "dia" ? "diario" : t === "semana" ? "semanal" : "mensual"}_${suf}`, f);
 };
 

@@ -137,6 +137,9 @@
   .hoy .p{font-weight:700;white-space:nowrap;text-align:right}
   .hoy .p small{font-weight:400;color:var(--muted);font-size:.78rem}
   .est{font-size:.72rem;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px}
+  .est.preventa{background:var(--pend-soft);color:var(--pend)} .est.pcerrada{background:var(--accent-soft);color:var(--accent-text)}
+  .prev .btnc{border:0;border-radius:10px;background:var(--brand-black);color:#fff;font:inherit;font-size:.82rem;font-weight:700;padding:8px 12px;margin-top:6px;cursor:pointer}
+  .prev h3{font-size:.85rem;margin:12px 0 2px;color:var(--muted)}
   .est.pendiente{background:var(--pend-soft);color:var(--pend)} .est.rechazada{background:var(--warn-soft);color:var(--warn)}
   .est.anulada{background:var(--warn-soft);color:var(--warn)} .est.proceso{background:var(--pend-soft);color:var(--pend)}
   .campana{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:14px;border:0;border-radius:16px;padding:14px 16px;background:#c0261b;color:#fff;font:inherit;font-weight:700;text-align:left;cursor:pointer;box-shadow:0 10px 24px rgba(120,10,0,.3);animation:latido 2s ease-in-out infinite}
@@ -282,9 +285,16 @@
       <button class="go" id="guardar" type="button">Guardar venta</button>
     </div>
 
+    <div class="card" id="prevCard" hidden>
+      <h2>Mis preventas <span class="est preventa" id="prevN"></span></h2>
+      <p style="margin:0 0 6px;color:var(--muted);font-size:.85rem">Una preventa se cuenta como venta recién el día que la cierras.</p>
+      <div class="aviso" id="prevMsg" hidden></div>
+      <div class="prev" id="prevLista"></div>
+    </div>
+
     <div class="card">
       <h2 id="hoyTit">Tus ventas de hoy</h2>
-      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div></div>
+      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div><div><small>Preventa Cerrada</small><b id="nPreC">0</b></div><div><small>Preventas por cerrar</small><b id="nPreA">0</b></div></div>
       <ul class="hoy" id="hoy"></ul>
     </div>
   </section>
@@ -472,7 +482,7 @@ $("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 1
 /* Tipo de venta por producto. Se muestra cuando el servidor (Worker) ya sabe guardarlo */
 const MODO = { preventa: "Preventa", cerrada: "Venta cerrada" };
 let modosOn = false;
-const itemTxt = x => `${x.cant}× ${x.nombre}${MODO[x.modo] ? ` (${MODO[x.modo]})` : ""}`;
+const itemTxt = x => `${x.cant}× ${x.nombre}${x.cerrada ? " (Preventa Cerrada)" : MODO[x.modo] ? ` (${MODO[x.modo]})` : ""}`;
 function pintarItems() {
   $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small>${x.libre ? `<br><input class="precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio S/" data-p="${k}" value="${esc(x.precio)}" aria-label="Precio de ${esc(x.nombre)}">` : `<small> · ${x.mod ? `<s>${esc(sol(x.orig))}</s> → <b class="nuevo">${esc(sol(precioDe(x)))}</b>` : esc(sol(x.orig))}${x.cant > 1 ? " c/u" : ""}</small>
       <label class="modp"><input type="checkbox" data-m="${k}"${x.mod ? " checked" : ""}> Modificar precio</label>${x.mod ? `<div class="modbox">Nuevo precio S/ <input class="precio" type="number" inputmode="decimal" min="${x.orig}" step="0.01" data-p="${k}" value="${esc(x.precio)}" aria-label="Nuevo precio de ${esc(x.nombre)}"><small>Debe ser mayor a ${esc(sol(x.orig))}</small></div>` : ""}`}${modosOn ? `
@@ -666,7 +676,7 @@ $("guardar").onclick = async () => {
   try {
     const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo, cliente: tipo === "celular" ? c : "@" + c, items: items.map(x => ({ cod: x.cod, nombre: x.nombre, filas: x.filas, precio: precioDe(x), cant: x.cant, modo: x.modo })), descuento }) });
     if (r.estado === "pendiente") aviso($("msg"), "pend", `Guardada como pendiente: ${r.nota}. El administrador la tiene que aprobar.`);
-    else aviso($("msg"), "ok", `Venta guardada: ${resumenTxt(cuenta(items))} · ${sol(montoDe(items) - descuento)}${descuento ? ` (con descuento de ${sol(descuento)})` : ""}.`);
+    else aviso($("msg"), "ok", `Venta guardada: ${resumenTxt(cuenta(items))} · ${sol(montoDe(items) - descuento)}${descuento ? ` (con descuento de ${sol(descuento)})` : ""}.${items.some(x => x.modo === "preventa") ? " La preventa se contará el día que la cierres en “Mis preventas”." : ""}`);
     items = []; $("tieneDesc").checked = false; $("desc").value = ""; $("descBox").hidden = true; pintarItems(); $("cliente").value = ""; aviso($("cliMsg"), "", "");
     cargarHoy();
   } catch (e) {
@@ -675,21 +685,56 @@ $("guardar").onclick = async () => {
   } finally { guardando = false; $("guardar").disabled = false; }
 };
 
+/* ===== Mis preventas: al cerrarlas pasan a "Preventa Cerrada" y cuentan como venta de ese día ===== */
+let preventas = [];
+const cliPrev = p => p.tipo === "celular" ? "+51 " + p.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : p.cliente;
+async function cargarPreventas() {
+  try { preventas = (await api("/api/preventas")).preventas || []; }
+  catch (e) { if (e.status === 404) $("prevCard").hidden = true; return; }
+  const ab = preventas.filter(p => !p.cerrada), ce = preventas.filter(p => p.cerrada).sort((a, b) => a.cerradaTs < b.cerradaTs ? 1 : -1), n = ab.reduce((s, p) => s + p.cant, 0);
+  $("prevCard").hidden = false; $("nPreA").textContent = n; $("prevN").textContent = n ? `${n} por cerrar` : ""; $("prevN").hidden = !n;
+  const fila = p => `<li><div class="q"><b>${esc(cliPrev(p))}</b>${p.cerrada ? `<span class="est pcerrada">Preventa Cerrada</span>` : `<span class="est preventa">Preventa</span>`}${p.estado === "pendiente" ? `<span class="est pendiente">por aprobar</span>` : ""}${p.enCurso ? `<span class="est proceso">anulación en revisión</span>` : ""}
+    <small>${esc(`${p.cant}× ${p.nombre}${p.cod ? " (" + p.cod + ")" : ""}`)}</small><small>Registrada el ${esc(fechaCorta(p.fecha))}${p.cerrada ? ` · cerrada el ${esc(fechaCorta(p.cerrada))}` : ""}</small></div>
+    <div class="p">${esc(sol(p.monto))}${!p.cerrada && p.estado === "aprobada" && !p.enCurso ? `<br><button type="button" class="btnc" data-id="${p.id}" data-k="${p.k}">Cerrar preventa</button>` : ""}</div></li>`;
+  $("prevLista").innerHTML = (ab.length ? `<h3>Por cerrar</h3><ul class="hoy">${ab.map(fila).join("")}</ul>` : `<div class="vacio">No tienes preventas por cerrar.</div>`) +
+    (ce.length ? `<h3>Cerradas en los últimos 30 días</h3><ul class="hoy">${ce.map(fila).join("")}</ul>` : "");
+}
+$("prevLista").onclick = async e => {
+  const b = e.target.closest("button[data-id]"); if (!b || b.disabled) return;
+  const p = preventas.find(x => x.id === +b.dataset.id && x.k === +b.dataset.k); if (!p) return;
+  b.disabled = true; aviso($("prevMsg"), "", "");
+  const r = await dialogo({
+    titulo: "Cerrar preventa",
+    html: `<div class="caja"><small>Preventa del ${esc(fechaCorta(p.fecha))}</small><b>${esc(cliPrev(p))}</b><br>${esc(`${p.cant}× ${p.nombre}`)}<br><b>${esc(sol(p.monto))}</b></div><p>Pasará a <b>Preventa Cerrada</b> y se contará como venta de <b>hoy</b>. Ciérrala solo si la venta ya se concretó: no se puede deshacer.</p>`,
+    botones: [{ texto: "Sí, cerrar preventa", valor: "ok", clase: "prim" }, { texto: "Todavía no", valor: null, clase: "sec" }],
+  });
+  if (r.valor !== "ok") { b.disabled = false; return; }
+  try {
+    await api("/api/preventas/cerrar", { method: "POST", body: JSON.stringify({ id: p.id, k: p.k }) });
+    cargarHoy(); aviso($("prevMsg"), "ok", `Preventa Cerrada: ${p.cant}× ${p.nombre} · ${sol(p.monto)}. Ya cuenta en tus ventas de hoy.`);
+  } catch (er) {
+    if (er.status === 401) return $("salir").click();
+    b.disabled = false; cargarPreventas(); aviso($("prevMsg"), "mal", er.message);
+  }
+};
+
 /* ===== Ventas de hoy ===== */
 async function cargarHoy() {
   try {
     const r = await api("/api/hoy");
     if (!modosOn && r.modos) { modosOn = true; pintarItems(); }
+    cargarPreventas();
     const vs = r.ventas.map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
-    const validas = vs.filter(v => v.estado === "aprobada");
+    const validas = vs.filter(v => v.estado === "aprobada" && v.etapa !== "preventa");   // la preventa no cuenta hasta cerrarla
+    $("nPreC").textContent = validas.filter(v => v.etapa === "pcerrada").flatMap(v => v.items).reduce((s, x) => s + x.cant, 0);
     $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
-    $("nVentas").textContent = validas.length;
+    $("nVentas").textContent = new Set(validas.map(v => v.id)).size;
     const tot = cuenta(validas.flatMap(v => v.items));
     $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera; $("nPorta").textContent = tot.portaplaca;
     $("nMonto").textContent = sol(validas.reduce((s, v) => s + montoVenta(v), 0));
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
-      return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}${v.anul_estado === "solicitada" || v.anul_estado === "reclamada" ? `<span class="est proceso">anulación en revisión</span>` : ""}
+      return `<li><div class="q"><b>${esc(v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente)}</b>${v.etapa === "preventa" ? `<span class="est preventa">Preventa · aún no cuenta</span>` : v.etapa === "pcerrada" ? `<span class="est pcerrada">Preventa Cerrada</span>` : ""}${v.estado !== "aprobada" ? `<span class="est ${v.estado}">${v.estado}</span>` : ""}${v.anul_estado === "solicitada" || v.anul_estado === "reclamada" ? `<span class="est proceso">anulación en revisión</span>` : ""}
         <small>${esc(v.items.map(itemTxt).join(" · "))}</small><small>${esc(h)}</small></div><div class="p">${esc(sol(montoVenta(v)))}<br><small>${esc(resumenTxt(cuenta(v.items)))}${+v.descuento ? `<br>desc. −${esc(sol(v.descuento))}` : ""}</small></div></li>`;
     }).join("") : `<li><div class="q"><small>Todavía no registras ventas hoy.</small></div></li>`;
   } catch (e) {

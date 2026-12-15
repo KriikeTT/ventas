@@ -41,7 +41,48 @@ const SQL_INDICE_ESTADO = "CREATE INDEX IF NOT EXISTS ventas_estado ON ventas(es
 const SQL_ASISTENCIA = `CREATE TABLE IF NOT EXISTS asistencia (
   id INTEGER PRIMARY KEY AUTOINCREMENT, vendedora TEXT NOT NULL, fecha TEXT NOT NULL,
   entrada TEXT NOT NULL, salida TEXT, UNIQUE(vendedora, fecha))`;
+// Cierre de preventas: un registro por producto (idx = posición en items). No modifica la venta registrada.
+// La preventa se cuenta (monto, contadores y comisión) recién el día del cierre.
+const SQL_CIERRES = `CREATE TABLE IF NOT EXISTS cierres (
+  venta_id INTEGER NOT NULL, idx INTEGER NOT NULL, vendedora TEXT NOT NULL,
+  fecha TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (venta_id, idx))`;
+const SQL_INDICE_CIERRES = "CREATE INDEX IF NOT EXISTS cierres_fecha ON cierres(fecha, venta_id)";
+// Datos privados (clave "tarifas": pago por hora y comisiones). Se guardan solo en la base, nunca en el código,
+// porque el código es público. Formato: {"hora":0,"piso":0,"pisadera":0,"portaplaca":0,"correlluvia":0}
+const SQL_CONFIG = "CREATE TABLE IF NOT EXISTS config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)";
+// Intentos fallidos de la clave de administrador, para bloquear a quien intente adivinarla
+const SQL_INTENTOS = "CREATE TABLE IF NOT EXISTS intentos (ip TEXT NOT NULL, ts INTEGER NOT NULL)";
+const SQL_INDICE_INTENTOS = "CREATE INDEX IF NOT EXISTS intentos_ip ON intentos(ip, ts)";
+const MAX_INTENTOS = 8, VENTANA_INTENTOS = 15 * 60 * 1000;
 let tablaLista = false;
+
+/* ===== Preventas =====
+   etapa de cada producto: cerrada | preventa (aún no cuenta) | pcerrada (preventa cerrada: cuenta el día del cierre) | sin (venta antigua) */
+const etapaDe = x => x.modo === "preventa" ? (x.cerrada ? "pcerrada" : "preventa") : x.modo === "cerrada" ? "cerrada" : "sin";
+// Productos con su etapa, su cierre y la parte del descuento que les toca según su monto (las partes suman exacto)
+function detallar(v, cierres) {
+  const items = JSON.parse(v.items || "[]"), monto = x => Math.round((x.precio != null ? +x.precio || 0 : PRECIO_FILAS[x.filas] || 0) * (+x.cant || 0) * 100);
+  const sub = items.reduce((s, x) => s + monto(x), 0), d = Math.round((+v.descuento || 0) * 100);
+  let ac = 0;
+  return items.map((x, k) => {
+    const c = cierres.get(v.id + "|" + k), a = sub ? Math.round(d * ac / sub) : 0; ac += monto(x);
+    const desc = (sub ? Math.round(d * ac / sub) : 0) - a;
+    const y = { ...x, k }; if (x.modo === "preventa" && c) { y.cerrada = c.fecha; y.cerradaTs = c.ts; }
+    return { x: y, etapa: etapaDe(y), desc, neto: Math.max(0, monto(x) - desc) / 100 };
+  });
+}
+// Divide una venta en partes: lo que cuenta el día del registro, lo que sigue en preventa y lo cerrado otro día
+function partesDe(v, cierres) {
+  const det = detallar(v, cierres), g = new Map();
+  for (const p of det) {
+    const fecha = p.etapa === "pcerrada" ? p.x.cerrada : v.fecha, k = p.etapa + "|" + fecha;
+    if (!g.has(k)) g.set(k, { ...v, etapa: p.etapa, fecha, fechaReg: v.fecha, ts: p.x.cerradaTs || v.ts, items: [], descuento: 0 });
+    const o = g.get(k); o.items.push(p.x); o.descuento += p.desc;
+    if (p.x.cerradaTs > o.ts) o.ts = p.x.cerradaTs;
+  }
+  const full = g.size > 1 ? { items: JSON.stringify(det.map(p => p.x)), descuento: v.descuento, fecha: v.fecha, ts: v.ts } : undefined;
+  return [...g.values()].map(o => ({ ...o, items: JSON.stringify(o.items), descuento: o.descuento / 100, full }));
+}
 
 // Hora de Perú (UTC-5, sin horario de verano)
 const ahoraPeru = () => new Date(Date.now() - 5 * 3600 * 1000);
@@ -132,11 +173,30 @@ export default {
     if (!tablaLista) { await env.DB.batch([env.DB.prepare(SQL_TABLA), env.DB.prepare(SQL_INDICE), env.DB.prepare(SQL_INDICE_FECHA), env.DB.prepare(SQL_INDICE_ESTADO)]); try { await env.DB.prepare(SQL_COL_DESCUENTO).run(); } catch (e) {}
       for (const s of SQL_COLS_ANUL) { try { await env.DB.prepare(s).run(); } catch (e) {} }   // si ya existe, da error y se ignora
       await env.DB.prepare(SQL_INDICE_ANUL).run();
-      await env.DB.prepare(SQL_ASISTENCIA).run();
+      await env.DB.batch([SQL_ASISTENCIA, SQL_CIERRES, SQL_INDICE_CIERRES, SQL_CONFIG, SQL_INTENTOS, SQL_INDICE_INTENTOS].map(s => env.DB.prepare(s)));
       tablaLista = true; }
     const leerJson = async () => { try { return await req.json(); } catch { return null; } };
     const texto = (v, n = 500) => String(v || "").trim().replace(/\s+/g, " ").slice(0, n);
     const ahoraIso = () => new Date().toISOString();
+
+    // Cierres de las ventas leídas: Map "id|posición" → { fecha, ts }
+    const leerCierres = async ventas => {
+      const m = new Map(), ids = ventas.filter(v => v.items.includes('"preventa"')).map(v => +v.id);
+      for (let i = 0; i < ids.length; i += 1000) {
+        const { results } = await env.DB.prepare(`SELECT venta_id, idx, fecha, ts FROM cierres WHERE venta_id IN (${ids.slice(i, i + 1000).join(",")})`).all();
+        results.forEach(c => m.set(c.venta_id + "|" + c.idx, c));
+      }
+      return m;
+    };
+    // Ventas completas, con el cierre anotado en cada producto
+    const conCierres = async ventas => { const m = await leerCierres(ventas); return ventas.map(v => ({ ...v, items: JSON.stringify(detallar(v, m).map(p => p.x)) })); };
+    // Partes de ventas que corresponden a un rango: registradas o con una preventa cerrada en esas fechas
+    const partesEntre = async (desde, hasta, vend) => {
+      const { results } = await env.DB.prepare(`SELECT * FROM ventas WHERE (fecha BETWEEN ? AND ? OR id IN (SELECT venta_id FROM cierres WHERE fecha BETWEEN ? AND ?))${vend ? " AND vendedora = ?" : ""} ORDER BY id DESC`)
+        .bind(...[desde, hasta, desde, hasta, ...(vend ? [vend] : [])]).all();
+      const m = await leerCierres(results);
+      return results.flatMap(v => partesDe(v, m)).filter(p => p.fecha >= desde && p.fecha <= hasta).sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0);
+    };
 
     const url = new URL(req.url);
     const ruta = url.pathname.replace(/\/+$/, "");
@@ -152,7 +212,7 @@ export default {
     }
 
     if (ruta === "/api/cliente" && req.method === "GET") {
-      if (!pinOk && !adminOk) return json({ error: "Sin acceso." }, 401);
+      if (!pinOk) return json({ error: "Sin acceso." }, 401);
       const clave = claveCliente(url.searchParams.get("tipo"), url.searchParams.get("valor") || "");
       if (!clave) return json({ existe: false });
       const r = await env.DB.prepare(`SELECT vendedora, fecha, estado FROM ventas WHERE clave = ? AND estado NOT IN ${NO_VIGENTE} ORDER BY id LIMIT 1`).bind(clave).first();
@@ -222,9 +282,29 @@ export default {
 
     if (ruta === "/api/hoy" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
-      const { results } = await env.DB.prepare("SELECT id, ts, tipo, cliente, items, pisos, estado, nota, descuento, anul_estado FROM ventas WHERE vendedora = ? AND fecha = ? ORDER BY id DESC")
-        .bind(vendedora, fechaPeru()).all();
-      return json({ fecha: fechaPeru(), ventas: results, modos: MODOS });   // "modos" le avisa a la página que ya puede pedir preventa / venta cerrada
+      const hoy = fechaPeru();
+      return json({ fecha: hoy, ventas: await partesEntre(hoy, hoy, vendedora), modos: MODOS });   // "modos" le avisa a la página que ya puede pedir preventa / venta cerrada
+    }
+
+    // ---------- Preventas de la vendedora: las que faltan cerrar y las cerradas en los últimos 30 días ----------
+    if (ruta === "/api/preventas" && req.method === "GET") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const { results } = await env.DB.prepare(`SELECT * FROM ventas WHERE vendedora = ? AND items LIKE '%"modo":"preventa"%' AND estado NOT IN ${NO_VIGENTE} ORDER BY id DESC`).bind(vendedora).all();
+      const m = await leerCierres(results), corte = new Date(Date.now() - 5 * 3600e3 - 30 * 864e5).toISOString().slice(0, 10);
+      const lista = results.flatMap(v => detallar(v, m).filter(p => p.etapa === "preventa" || (p.etapa === "pcerrada" && p.x.cerrada >= corte))
+        .map(p => ({ id: v.id, k: p.x.k, fecha: v.fecha, tipo: v.tipo, cliente: v.cliente, cod: p.x.cod, nombre: p.x.nombre, cant: p.x.cant, monto: p.neto, cerrada: p.x.cerrada || null, cerradaTs: p.x.cerradaTs || null, estado: v.estado, enCurso: v.anul_estado === "solicitada" || v.anul_estado === "reclamada" })));
+      return json({ fecha: fechaPeru(), preventas: lista });
+    }
+    if (ruta === "/api/preventas/cerrar" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const b = await leerJson(); if (!b) return json({ error: "Datos inválidos." }, 400);
+      const id = parseInt(b.id, 10) || 0, k = Number.isInteger(b.k) ? b.k : -1;
+      const v = await env.DB.prepare("SELECT items FROM ventas WHERE id = ? AND vendedora = ?").bind(id, vendedora).first();
+      const x = v && JSON.parse(v.items || "[]")[k];
+      if (!x || x.modo !== "preventa") return json({ error: "No se encontró esa preventa." }, 400);
+      const r = await env.DB.prepare(`INSERT OR IGNORE INTO cierres (venta_id, idx, vendedora, fecha, ts) SELECT id, ?, vendedora, ?, ? FROM ventas
+        WHERE id = ? AND vendedora = ? AND estado = 'aprobada' AND (anul_estado IS NULL OR anul_estado = 'procede')`).bind(k, fechaPeru(), ahoraIso(), id, vendedora).run();
+      return r.meta.changes ? json({ ok: true, fecha: fechaPeru() }) : json({ error: "No se puede cerrar: ya está cerrada, falta que el administrador la apruebe o tiene una anulación en proceso." }, 409);
     }
 
     // Notificaciones de la vendedora: anulaciones por responder y resultados de sus reclamos
@@ -233,7 +313,7 @@ export default {
       const { results } = await env.DB.prepare(`SELECT id, ts, fecha, tipo, cliente, items, descuento, anul_estado, anul_motivo, anul_reclamo, anul_respuesta
         FROM ventas WHERE vendedora = ? AND (anul_estado = 'solicitada' OR (anul_estado IN ('procede','no_procede') AND anul_visto = 0)) ORDER BY id`)
         .bind(vendedora).all();
-      return json({ avisos: results });
+      return json({ avisos: await conCierres(results) });
     }
 
     // La vendedora responde a la anulación: conforme (se anula) o no conforme (con motivo, vuelve al admin)
@@ -264,19 +344,48 @@ export default {
 
     // ---------- Administrador ----------
     if (ruta.startsWith("/api/admin")) {
-      if (!adminOk) { await new Promise(r => setTimeout(r, 800)); return json({ error: "Clave de administrador incorrecta." }, 401); }
+      // Tras varios intentos fallidos desde la misma conexión, se bloquea 15 minutos (aunque luego acierte)
+      const ip = req.headers.get("CF-Connecting-IP") || "?", ahora = Date.now();
+      const fallos = await env.DB.prepare("SELECT COUNT(*) AS n FROM intentos WHERE ip = ? AND ts > ?").bind(ip, ahora - VENTANA_INTENTOS).first();
+      if (fallos && fallos.n >= MAX_INTENTOS) return json({ error: "Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar." }, 429);
+      if (!adminOk) {
+        await env.DB.batch([env.DB.prepare("DELETE FROM intentos WHERE ts < ?").bind(ahora - 24 * 3600e3), env.DB.prepare("INSERT INTO intentos (ip, ts) VALUES (?,?)").bind(ip, ahora)]);
+        await new Promise(r => setTimeout(r, 800));
+        return json({ error: "Clave de administrador incorrecta." }, 401);
+      }
 
       if (ruta === "/api/admin/ventas" && req.method === "GET") {
         const desde = url.searchParams.get("desde") || "2000-01-01";
         const hasta = url.searchParams.get("hasta") || "2999-12-31";
         const vend = url.searchParams.get("vendedora") || "";
-        const q = vend
-          ? env.DB.prepare("SELECT * FROM ventas WHERE fecha BETWEEN ? AND ? AND vendedora = ? ORDER BY id DESC").bind(desde, hasta, vend)
-          : env.DB.prepare("SELECT * FROM ventas WHERE fecha BETWEEN ? AND ? ORDER BY id DESC").bind(desde, hasta);
-        const { results } = await q.all();
+        const ventas = await partesEntre(desde, hasta, vend);
         const pend = await env.DB.prepare("SELECT * FROM ventas WHERE estado = 'pendiente' ORDER BY id").all();
         const anul = await env.DB.prepare("SELECT * FROM ventas WHERE anul_estado IN ('solicitada','reclamada') ORDER BY id").all();
-        return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, ventas: results, pendientes: pend.results, anulaciones: anul.results });
+        return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, ventas, pendientes: await conCierres(pend.results), anulaciones: await conCierres(anul.results) });
+      }
+
+      // Pago por vendedora: horas con ingreso y salida + comisión por unidad de ventas cerradas y preventas cerradas.
+      // Las tarifas se leen de la base y solo salen con la clave de administrador.
+      if (ruta === "/api/admin/pagos" && req.method === "GET") {
+        const desde = url.searchParams.get("desde") || "2000-01-01", hasta = url.searchParams.get("hasta") || "2999-12-31";
+        const cfg = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'tarifas'").first();
+        let T = null; try { T = cfg && JSON.parse(cfg.valor); } catch (e) {}
+        const CATS = ["piso", "pisadera", "portaplaca", "correlluvia"];
+        if (!T || !["hora", ...CATS].every(k => typeof T[k] === "number" && T[k] >= 0)) return json({ faltaTarifas: true, pagos: {} });
+        const asis = (await env.DB.prepare("SELECT vendedora, entrada, salida FROM asistencia WHERE fecha BETWEEN ? AND ?").bind(desde, hasta).all()).results;
+        const partes = (await partesEntre(desde, hasta, "")).filter(p => p.estado === "aprobada");
+        const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
+        const suma = o => Object.values(o).reduce((s, n) => s + n, 0), pagos = {};
+        for (const v of VENDEDORAS) {
+          const A = asis.filter(r => r.vendedora === v), P = partes.filter(p => p.vendedora === v), C = P.filter(p => p.etapa !== "preventa"), c = contar(C);
+          const min = Math.round(A.filter(r => r.salida).reduce((s, r) => s + (new Date(r.salida) - new Date(r.entrada)) / 6e4, 0));
+          const lineas = CATS.map(k => ({ k, cant: c[k], tarifa: T[k], monto: Math.round(c[k] * T[k] * 100) / 100 }));
+          const horas = Math.round(min / 60 * T.hora * 100) / 100, comision = lineas.reduce((s, l) => s + l.monto, 0);
+          pagos[v] = { min, tarifaHora: T.hora, horas, lineas, comision, total: Math.round((horas + comision) * 100) / 100,
+            sinSalida: A.filter(r => !r.salida).length, revision: new Set(C.filter(p => p.anul_estado === "solicitada" || p.anul_estado === "reclamada").map(p => p.id)).size,
+            pcerradas: suma(contar(C.filter(p => p.etapa === "pcerrada"))), abiertas: suma(contar(P.filter(p => p.etapa === "preventa"))) };
+        }
+        return json({ pagos });
       }
 
       // Asistencia de todas las vendedoras en un rango de fechas (solo lectura)
