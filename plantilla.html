@@ -65,7 +65,10 @@
   .asis.falta{border-color:var(--pend);box-shadow:0 0 0 3px var(--pend-soft),var(--shadow)}
   .abtn{width:100%;margin-top:12px;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;color:#fff;cursor:pointer}
   .abtn.ent{background:var(--accent)} .abtn.sal{background:var(--brand-black)}
+  .abtn.brk{background:var(--field);color:inherit;border:1.5px solid var(--pend)}
   .abtn:disabled{opacity:.55;cursor:default}
+  .asis-fila #asisBrk{grid-column:1/-1} .asis-fila #asisBrk.en{border-color:var(--pend);background:var(--pend-soft)}
+  .asis-fila #asisBrk b{font-size:1.1rem}
   label.lb{display:block;font-size:.85rem;color:var(--muted);margin:14px 0 6px;font-weight:600}
   label.lb:first-of-type{margin-top:0}
   .seg{display:flex;gap:8px}
@@ -254,8 +257,9 @@
     <button class="campana" id="campana" type="button" hidden><b>🔔</b><span id="campanaTxt"></span>›</button>
     <div class="card asis" id="asisCard">
       <h2>🕒 Mi horario de hoy</h2>
-      <div class="asis-fila"><div><small>Ingreso</small><b id="asisEnt">—</b></div><div><small>Salida</small><b id="asisSal">—</b></div></div>
+      <div class="asis-fila"><div><small>Ingreso</small><b id="asisEnt">—</b></div><div><small>Salida</small><b id="asisSal">—</b></div><div id="asisBrk" hidden><small id="asisBrkT">☕ Break</small><b id="asisBrkV">—</b></div></div>
       <div class="asis-dur" id="asisDur">Cargando…</div>
+      <button class="abtn brk" id="brkBtn" type="button" hidden>☕ Iniciar break</button>
       <button class="abtn ent" id="asisBtn" type="button" disabled>🕘 Registrar ingreso</button>
     </div>
     <div class="card">
@@ -609,7 +613,7 @@ $("campana").onclick = async () => {
   catch (e) { alert(e.message); }
   finally { $("campana").disabled = false; await cargarAvisos(); cargarHoy(); }
 };
-/* ===== Mi horario: ingreso y salida (la hora la pone el servidor; no se puede modificar) ===== */
+/* ===== Mi horario: ingreso, break y salida (la hora la pone el servidor; no se puede modificar) ===== */
 let asis = null;
 const horaLima = iso => new Date(iso).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit", timeZone: "America/Lima" });
 const durTxt = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
@@ -617,8 +621,17 @@ function pintarAsistencia() {
   const r = asis && asis.registro, b = $("asisBtn");
   $("asisEnt").textContent = r ? horaLima(r.entrada) : "—";
   $("asisSal").textContent = r && r.salida ? horaLima(r.salida) : "—";
-  $("asisDur").textContent = r && r.salida ? "🔒 Jornada registrada: " + durTxt(new Date(r.salida) - new Date(r.entrada)) + " · ya no se puede modificar" : r ? "En jornada desde las " + horaLima(r.entrada) + " · Marca tu salida recién al momento de salir." : "Aún no registras tu ingreso de hoy.";
-  b.hidden = !!(r && r.salida); b.disabled = !asis;
+  const brk = r && r.break_ini ? new Date(r.break_fin || Date.now()) - new Date(r.break_ini) : 0, enBreak = !!(r && r.break_ini && !r.break_fin && !r.salida);
+  $("asisBrk").hidden = !(r && r.break_ini); $("asisBrk").classList.toggle("en", enBreak);
+  if (r && r.break_ini) {
+    $("asisBrkT").textContent = enBreak ? "☕ En break desde las " + horaLima(r.break_ini) : "☕ Break · " + horaLima(r.break_ini) + " a " + horaLima(r.break_fin);
+    $("asisBrkV").textContent = durTxt(brk) + (brk > 3600e3 ? " · pasó de 1 hora" : "");
+  }
+  $("brkBtn").hidden = !(r && !r.salida && asis.breaks && !r.break_fin); $("brkBtn").disabled = false;
+  $("brkBtn").textContent = enBreak ? "▶️ Terminar break" : "☕ Iniciar break";
+  $("brkBtn").className = "abtn " + (enBreak ? "ent" : "brk");
+  $("asisDur").textContent = r && r.salida ? "🔒 Horas trabajadas: " + durTxt(new Date(r.salida) - new Date(r.entrada) - brk) + (brk ? " (sin contar el break)" : "") + " · ya no se puede modificar" : enBreak ? "El break no se paga: se descuenta el tiempo que tomes. Márcalo apenas regreses." : r ? "En jornada desde las " + horaLima(r.entrada) + " · Marca tu salida recién al momento de salir." : "Aún no registras tu ingreso de hoy.";
+  b.hidden = !!(r && r.salida) || enBreak; b.disabled = !asis;
   b.textContent = r ? "🏁 Registrar salida" : "🕘 Registrar ingreso";
   b.className = "abtn " + (r ? "sal" : "ent");
   $("asisCard").classList.toggle("falta", !r);
@@ -633,7 +646,7 @@ $("asisBtn").onclick = async () => {
   const entrada = !(asis && asis.registro), ahora = new Date().toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit", timeZone: "America/Lima" });
   const r = await dialogo({
     titulo: entrada ? "🕘 Registrar ingreso" : "🏁 Registrar salida",
-    html: `<p>Se registrará tu <b>${entrada ? "ingreso" : "salida"}</b> de hoy con la hora actual: <b>${esc(ahora)}</b></p><p>Una vez registrado <b>no se puede modificar</b>.</p>${entrada ? "" : `<p>⚠️ Marca tu salida <b>recién al momento de salir</b>, cuando termines tu jornada.</p>`}`,
+    html: `<p>Se registrará tu <b>${entrada ? "ingreso" : "salida"}</b> de hoy con la hora actual: <b>${esc(ahora)}</b></p><p>Una vez registrado <b>no se puede modificar</b>.</p>${entrada ? "" : `<p>⚠️ Marca tu salida <b>recién al momento de salir</b>, cuando termines tu jornada.</p>${asis.breaks && !asis.registro.break_ini ? "<p>☕ Hoy <b>no registraste break</b>. Después de marcar tu salida ya no podrás registrarlo.</p>" : ""}`}`,
     botones: [{ texto: entrada ? "Sí, registrar ingreso" : "Sí, registrar salida", valor: "ok", clase: entrada ? "ok" : "prim" }, { texto: "Cancelar", valor: null, clase: "sec" }],
   });
   if (r.valor !== "ok") return;
@@ -642,6 +655,22 @@ $("asisBtn").onclick = async () => {
   catch (e) { alert(e.message); await cargarAsistencia(); return; }
   pintarAsistencia();
 };
+$("brkBtn").onclick = async () => {
+  const fin = !!(asis && asis.registro && asis.registro.break_ini), ahora = horaLima(new Date().toISOString());
+  const r = await dialogo({
+    titulo: fin ? "▶️ Terminar break" : "☕ Iniciar break",
+    html: `<p>Se registrará el <b>${fin ? "fin" : "inicio"}</b> de tu break con la hora actual: <b>${esc(ahora)}</b></p>` +
+      (fin ? `<p>Llevas <b>${durTxt(Date.now() - new Date(asis.registro.break_ini))}</b> de break. Una vez registrado <b>no se puede modificar</b>.</p>`
+           : `<p>El break es de <b>1 hora</b> y no se paga: se descuenta el tiempo que tomes. Es <b>uno por día</b> y no se puede modificar.</p><p>⚠️ Al regresar, marca <b>“Terminar break”</b>.</p>`),
+    botones: [{ texto: fin ? "Sí, terminar break" : "Sí, iniciar break", valor: "ok", clase: "ok" }, { texto: "Cancelar", valor: null, clase: "sec" }],
+  });
+  if (r.valor !== "ok") return;
+  $("brkBtn").disabled = true;
+  try { asis = { ...asis, ...(await api("/api/asistencia/" + (fin ? "break-fin" : "break-inicio"), { method: "POST", body: "{}" })) }; }
+  catch (e) { alert(e.message); await cargarAsistencia(); return; }
+  pintarAsistencia();
+};
+setInterval(() => { const r = sesion && asis && asis.registro; if (r && r.break_ini && !r.break_fin && !document.hidden && !$("brkBtn").disabled) pintarAsistencia(); }, 20000);   // avanza el tiempo de break
 document.addEventListener("visibilitychange", () => { if (!document.hidden && sesion) cargarAsistencia(); });
 function vigilarAvisos(on) {
   clearInterval(timerAvisos); timerAvisos = null;

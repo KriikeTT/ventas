@@ -713,14 +713,20 @@ let aTipo = "semana", aRef = null, asisDatos = null;
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /* Pago por vendedora: lo calcula el servidor. Las tarifas no están en esta página: llegan solo con la clave de administrador */
-const horasDe = r => (new Date(r.salida) - new Date(r.entrada)) / 3600e3;
+// El break no se paga: las horas trabajadas son la jornada menos el tiempo real de break
+const breakDe = r => r.break_ini && r.break_fin ? (new Date(r.break_fin) - new Date(r.break_ini)) / 3600e3 : 0;
+const jornadaDe = r => (new Date(r.salida) - new Date(r.entrada)) / 3600e3;
+const horasDe = r => Math.max(0, jornadaDe(r) - breakDe(r));
+const breakTxt = r => !r.break_ini ? "Sin break" : r.break_fin ? `${hhmm(minLima(r.break_ini))} a ${hhmm(minLima(r.break_fin))}` : `Desde ${hhmm(minLima(r.break_ini))}`;
 const CAT_TXT = { piso: "Pisos", pisadera: "Pisaderas", portaplaca: "Portaplacas", correlluvia: "Correlluvias" };
 function pagoHtml(v) {
   const p = asisDatos.pagos && asisDatos.pagos[v];
   if (!p) return `<div class="pago"><h4>💵 Pago a realizar</h4><div class="ojo">${asisDatos.faltaTarifas ? "Falta registrar las tarifas en el servidor." : "Falta actualizar el servidor (Worker) para ver los pagos."}</div></div>`;
   const lin = (t, d, n) => `<div class="lin"><span>${t}<small>${esc(d)}</small></span><b>${esc(sol(n))}</b></div>`;
-  const ojo = [p.sinSalida && `No incluye ${pl(p.sinSalida, "día")} sin salida registrada.`, p.revision && `Incluye ${pl(p.revision, "venta")} con anulación en proceso.`, p.abiertas && `No incluye ${pl(p.abiertas, "producto")} en preventa por cerrar.`].filter(Boolean).join(" ");
-  return `<div class="pago"><h4>💵 Pago a realizar</h4>` + lin("Horas trabajadas", `${horas(p.min / 60)} × S/ ${p.tarifaHora}`, p.horas) +
+  const ojo = [p.sinBreak && `En ${pl(p.sinBreak, "día")} no se registró break: no se descontó nada.`, p.sinSalida && `No incluye ${pl(p.sinSalida, "día")} sin salida registrada.`, p.revision && `Incluye ${pl(p.revision, "venta")} con anulación en proceso.`, p.abiertas && `No incluye ${pl(p.abiertas, "producto")} en preventa por cerrar.`].filter(Boolean).join(" ");
+  return `<div class="pago"><h4>💵 Pago a realizar</h4>` +
+    (p.minBreak ? `<div class="lin"><span>Horas en jornada<small>del ingreso a la salida</small></span><b>${horas((p.min + p.minBreak) / 60)}</b></div><div class="lin"><span>Break descontado<small>no pagado</small></span><b style="color:var(--pend)">− ${horas(p.minBreak / 60)}</b></div>` : "") +
+    lin("Horas trabajadas", `${horas(p.min / 60)} × S/ ${p.tarifaHora}`, p.horas) +
     p.lineas.map(l => lin("Comisión " + CAT_TXT[l.k], `${l.cant} × ${sol(l.tarifa)}`, l.monto)).join("") +
     (p.pcerradas ? `<div class="muted" style="margin-top:8px">Incluye ${pl(p.pcerradas, "producto")} de Preventa Cerrada.</div>` : "") +
     `<div class="tot"><span>Total a pagar</span><b>${esc(sol(p.total))}</b></div>${ojo ? `<div class="ojo">⚠️ ${esc(ojo)}</div>` : ""}</div>`;
@@ -761,7 +767,9 @@ function pintarAsistenciaAdm() {
     const comp = R.filter(r => r.salida), hrs = horasDe;
     const tot = comp.reduce((s, r) => s + hrs(r), 0), sinSal = R.filter(r => !r.salida && r.fecha < hoy).length;
     const prom = arr => arr.length ? hhmm(arr.reduce((s, x) => s + x, 0) / arr.length) : "—";
-    const kpi = [["Días trabajados", `${R.length} de ${dias.filter(d => d <= hoy).length}`], ["Horas totales", comp.length ? horas(tot) : "—"], ["Promedio por día", comp.length ? horas(tot / comp.length) : "—"],
+    const suma = f => comp.reduce((s, r) => s + f(r), 0), exc = R.filter(r => breakDe(r) > 1).length;
+    const kpi = [["Horas en jornada", comp.length ? horas(suma(jornadaDe)) : "—"], ["Break descontado", comp.length ? horas(suma(breakDe)) : "—"], ["Horas trabajadas", comp.length ? horas(tot) : "—"],
+      ["Días trabajados", `${R.length} de ${dias.filter(d => d <= hoy).length}`], ["Promedio por día", comp.length ? horas(tot / comp.length) : "—"], ["Breaks de más de 1 hora", String(exc)],
       ["Ingreso promedio", prom(R.map(r => minLima(r.entrada)))], ["Salida promedio", prom(comp.map(r => minLima(r.salida)))], ["Sin salida registrada", String(sinSal)]];
     // Barras: horas por día
     const W = Math.max(320, ($("aPersonas").clientWidth || 700) - 26 - (matchMedia("(min-width:900px)").matches ? 304 : 0)), H = 150, m = { l: 34, r: 6, t: 8, b: 22 };
@@ -770,16 +778,16 @@ function pintarAsistenciaAdm() {
     const cada = Math.ceil(dias.length / Math.max(1, Math.floor((W - m.l) / 38)));
     dias.forEach((d, i) => {
       const r = porDia[d], x = m.l + i * bw + bw * .15, w = Math.max(2, bw * .7);
-      if (r && r.salida) g += `<rect x="${x}" y="${y(hrs(r))}" width="${w}" height="${y(0) - y(hrs(r))}" rx="2" fill="${color}"><title>${ddmm(d)}: ${hhmm(minLima(r.entrada))} a ${hhmm(minLima(r.salida))} (${horas(hrs(r))})</title></rect>`;
+      if (r && r.salida) g += `<rect x="${x}" y="${y(hrs(r))}" width="${w}" height="${y(0) - y(hrs(r))}" rx="2" fill="${color}"><title>${ddmm(d)}: ${hhmm(minLima(r.entrada))} a ${hhmm(minLima(r.salida))} · break ${horas(breakDe(r))} · trabajó ${horas(hrs(r))}</title></rect>`;
       else if (r) g += `<rect class="falta" x="${x}" y="${y(0) - 4}" width="${w}" height="4" rx="2"><title>${ddmm(d)}: ingreso ${hhmm(minLima(r.entrada))}, sin salida registrada</title></rect>`;
       if (i % cada === 0) g += `<text class="eje" x="${m.l + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${dias.length <= 7 ? DIAS[deIso(d).getUTCDay()] + " " : ""}${d.slice(8)}</text>`;
     });
     const filas = dias.filter(d => porDia[d] || d <= hoy).map(d => { const r = porDia[d];
-      return `<tr><td>${DIAS[deIso(d).getUTCDay()]} ${esc(ddmm(d))}</td><td>${r ? hhmm(minLima(r.entrada)) : '<span class="muted">No registró</span>'}</td><td>${r && r.salida ? hhmm(minLima(r.salida)) : r ? (d < hoy ? '<span class="baja">Sin salida</span>' : '<span class="muted">En jornada</span>') : "—"}</td><td>${r && r.salida ? horas(hrs(r)) : "—"}</td></tr>`; }).join("");
+      return `<tr><td>${DIAS[deIso(d).getUTCDay()]} ${esc(ddmm(d))}</td><td>${r ? hhmm(minLima(r.entrada)) : '<span class="muted">No registró</span>'}</td><td>${!r ? "—" : `<span class="${r.break_ini ? (breakDe(r) > 1 ? "baja" : "") : "muted"}">${esc(breakTxt(r))}${r.break_fin ? ` (${horas(breakDe(r))})` : ""}</span>`}</td><td>${r && r.salida ? hhmm(minLima(r.salida)) : r ? (d < hoy ? '<span class="baja">Sin salida</span>' : '<span class="muted">En jornada</span>') : "—"}</td><td>${r && r.salida ? horas(hrs(r)) : "—"}</td></tr>`; }).join("");
     return `<div class="apers"><h3><i style="background:${color}"></i>${esc(v)}</h3><div class="cols"><div>
       <div class="akpi">${kpi.map(([t, x]) => `<div><small>${t}</small><b>${esc(x)}</b></div>`).join("")}</div>
       <div class="abars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Horas trabajadas por día de ${esc(v)}">${g}</svg></div>
-      <details><summary class="muted">Ver día por día</summary><div class="wrap"><table class="tabla"><thead><tr><th>Día</th><th>Ingreso</th><th>Salida</th><th>Horas</th></tr></thead><tbody>${filas || '<tr><td colspan="4" class="muted">Sin días en este periodo.</td></tr>'}</tbody></table></div></details></div>${pagoHtml(v)}</div></div>`;
+      <details><summary class="muted">Ver día por día</summary><div class="wrap"><table class="tabla"><thead><tr><th>Día</th><th>Ingreso</th><th>Break</th><th>Salida</th><th>Horas trabajadas</th></tr></thead><tbody>${filas || '<tr><td colspan="5" class="muted">Sin días en este periodo.</td></tr>'}</tbody></table></div></details></div>${pagoHtml(v)}</div></div>`;
   }).join("");
 }
 $("aTipo").onclick = e => { const b = e.target.closest("button"); if (!b) return; aTipo = b.dataset.t; [...$("aTipo").children].forEach(x => x.classList.toggle("on", x === b)); aRef = null; cargarAsistenciaAdm(); };
@@ -805,14 +813,14 @@ document.querySelector("[data-x]").parentElement.onclick = e => {
   }
   if (t === "asistencia") {
     if (!asisDatos) return alert("La asistencia aún no está disponible.");
-    const [a, b] = periodoA(), f = [["Fecha", "Día", "Vendedora", "Ingreso", "Salida", "Horas trabajadas"]];
-    asisDatos.registros.forEach(r => f.push([ddmm(r.fecha), DIAS[deIso(r.fecha).getUTCDay()], r.vendedora, hhmm(minLima(r.entrada)), r.salida ? hhmm(minLima(r.salida)) : "Sin salida", r.salida ? ((new Date(r.salida) - new Date(r.entrada)) / 3600e3).toFixed(2) : ""]));
+    const [a, b] = periodoA(), f = [["Fecha", "Día", "Vendedora", "Ingreso", "Inicio break", "Fin break", "Salida", "Horas en jornada", "Break descontado (horas)", "Horas trabajadas"]];
+    asisDatos.registros.forEach(r => f.push([ddmm(r.fecha), DIAS[deIso(r.fecha).getUTCDay()], r.vendedora, hhmm(minLima(r.entrada)), r.break_ini ? hhmm(minLima(r.break_ini)) : "Sin break", r.break_fin ? hhmm(minLima(r.break_fin)) : "", r.salida ? hhmm(minLima(r.salida)) : "Sin salida", ...(r.salida ? [jornadaDe(r), breakDe(r), horasDe(r)].map(h => h.toFixed(2)) : ["", "", ""])]));
     return bajar(`asistencia_${a}_al_${b}.csv`, f);
   }
   if (t === "pagos") {
     if (!asisDatos || !asisDatos.pagos || asisDatos.faltaTarifas) return alert("Los pagos aún no están disponibles.");
-    const [a, b] = periodoA(), f = [["Desde", "Hasta", "Vendedora", "Horas trabajadas", "Costo por hora (S/)", "Pago por horas (S/)", "Pisos", "Comisión pisos (S/)", "Pisaderas", "Comisión pisaderas (S/)", "Portaplacas", "Comisión portaplacas (S/)", "Correlluvias", "Comisión correlluvias (S/)", "Total comisiones (S/)", "Total a pagar (S/)", "Días sin salida (no incluidos)", "De ellos, Preventa Cerrada (productos)", "Preventa por cerrar (productos, no incluidos)"]];
-    asisDatos.vendedoras.forEach(v => { const p = asisDatos.pagos[v]; if (!p) return; f.push([ddmm(a), ddmm(b), v, (p.min / 60).toFixed(2), p.tarifaHora, p.horas.toFixed(2), ...p.lineas.flatMap(l => [l.cant, l.monto.toFixed(2)]), p.comision.toFixed(2), p.total.toFixed(2), p.sinSalida, p.pcerradas, p.abiertas]); });
+    const [a, b] = periodoA(), f = [["Desde", "Hasta", "Vendedora", "Horas en jornada", "Break descontado (horas)", "Horas trabajadas", "Costo por hora (S/)", "Pago por horas (S/)", "Pisos", "Comisión pisos (S/)", "Pisaderas", "Comisión pisaderas (S/)", "Portaplacas", "Comisión portaplacas (S/)", "Correlluvias", "Comisión correlluvias (S/)", "Total comisiones (S/)", "Total a pagar (S/)", "Días sin salida (no incluidos)", "De ellos, Preventa Cerrada (productos)", "Preventa por cerrar (productos, no incluidos)"]];
+    asisDatos.vendedoras.forEach(v => { const p = asisDatos.pagos[v]; if (!p) return; f.push([ddmm(a), ddmm(b), v, ((p.min + (p.minBreak || 0)) / 60).toFixed(2), ((p.minBreak || 0) / 60).toFixed(2), (p.min / 60).toFixed(2), p.tarifaHora, p.horas.toFixed(2), ...p.lineas.flatMap(l => [l.cant, l.monto.toFixed(2)]), p.comision.toFixed(2), p.total.toFixed(2), p.sinSalida, p.pcerradas, p.abiertas]); });
     return bajar(`pagos_${a}_al_${b}.csv`, f);
   }
   if (t === "descuentos") {

@@ -41,6 +41,10 @@ const SQL_INDICE_ESTADO = "CREATE INDEX IF NOT EXISTS ventas_estado ON ventas(es
 const SQL_ASISTENCIA = `CREATE TABLE IF NOT EXISTS asistencia (
   id INTEGER PRIMARY KEY AUTOINCREMENT, vendedora TEXT NOT NULL, fecha TEXT NOT NULL,
   entrada TEXT NOT NULL, salida TEXT, UNIQUE(vendedora, fecha))`;
+// Break (refrigerio): no es pagado. Uno por día; se descuenta el tiempo real tomado, sea menos o más de una hora.
+const SQL_COLS_BREAK = ["ALTER TABLE asistencia ADD COLUMN break_ini TEXT", "ALTER TABLE asistencia ADD COLUMN break_fin TEXT"];
+const COLS_ASIS = "fecha, entrada, salida, break_ini, break_fin";
+const minBreak = r => r.break_ini && r.break_fin ? (new Date(r.break_fin) - new Date(r.break_ini)) / 6e4 : 0;
 // Cierre de preventas: un registro por producto (idx = posición en items). No modifica la venta registrada.
 // La preventa se cuenta (monto, contadores y comisión) recién el día del cierre.
 const SQL_CIERRES = `CREATE TABLE IF NOT EXISTS cierres (
@@ -174,6 +178,7 @@ export default {
       for (const s of SQL_COLS_ANUL) { try { await env.DB.prepare(s).run(); } catch (e) {} }   // si ya existe, da error y se ignora
       await env.DB.prepare(SQL_INDICE_ANUL).run();
       await env.DB.batch([SQL_ASISTENCIA, SQL_CIERRES, SQL_INDICE_CIERRES, SQL_CONFIG, SQL_INTENTOS, SQL_INDICE_INTENTOS].map(s => env.DB.prepare(s)));
+      for (const s of SQL_COLS_BREAK) { try { await env.DB.prepare(s).run(); } catch (e) {} }   // si ya existe, da error y se ignora
       tablaLista = true; }
     const leerJson = async () => { try { return await req.json(); } catch { return null; } };
     const texto = (v, n = 500) => String(v || "").trim().replace(/\s+/g, " ").slice(0, n);
@@ -260,23 +265,38 @@ export default {
       return json({ ok: true, id: r.meta.last_row_id, estado, nota, pisos, descuento });
     }
 
-    // ---------- Asistencia de la vendedora: ingreso y salida (no modificables) ----------
+    // ---------- Asistencia de la vendedora: ingreso, break y salida (no modificables) ----------
+    const registroHoy = () => env.DB.prepare(`SELECT ${COLS_ASIS} FROM asistencia WHERE vendedora = ? AND fecha = ?`).bind(vendedora, fechaPeru()).first();
     if (ruta === "/api/asistencia" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
-      const r = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
-      return json({ fecha: fechaPeru(), registro: r || null });
+      return json({ fecha: fechaPeru(), breaks: true, registro: (await registroHoy()) || null });   // "breaks" le avisa a la página que ya puede mostrar el break
     }
     if (ruta === "/api/asistencia/entrada" && req.method === "POST") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
       const r = await env.DB.prepare("INSERT OR IGNORE INTO asistencia (vendedora, fecha, entrada) VALUES (?,?,?)").bind(vendedora, fechaPeru(), ahoraIso()).run();
-      const reg = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
+      const reg = await registroHoy();
       return r.meta.changes ? json({ ok: true, registro: reg }) : json({ error: "Tu ingreso de hoy ya está registrado y no se puede modificar.", registro: reg }, 409);
+    }
+    if (ruta === "/api/asistencia/break-inicio" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const r = await env.DB.prepare("UPDATE asistencia SET break_ini = ? WHERE vendedora = ? AND fecha = ? AND salida IS NULL AND break_ini IS NULL").bind(ahoraIso(), vendedora, fechaPeru()).run();
+      const reg = await registroHoy();
+      if (r.meta.changes) return json({ ok: true, registro: reg });
+      return json({ error: !reg ? "Primero registra tu ingreso de hoy." : reg.break_ini ? "Tu break de hoy ya está registrado y no se puede modificar." : "Ya registraste tu salida de hoy.", registro: reg || null }, 409);
+    }
+    if (ruta === "/api/asistencia/break-fin" && req.method === "POST") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const r = await env.DB.prepare("UPDATE asistencia SET break_fin = ? WHERE vendedora = ? AND fecha = ? AND salida IS NULL AND break_ini IS NOT NULL AND break_fin IS NULL").bind(ahoraIso(), vendedora, fechaPeru()).run();
+      const reg = await registroHoy();
+      if (r.meta.changes) return json({ ok: true, registro: reg });
+      return json({ error: reg && reg.break_fin ? "El fin de tu break ya está registrado y no se puede modificar." : "Hoy no has iniciado tu break.", registro: reg || null }, 409);
     }
     if (ruta === "/api/asistencia/salida" && req.method === "POST") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
-      const r = await env.DB.prepare("UPDATE asistencia SET salida = ? WHERE vendedora = ? AND fecha = ? AND salida IS NULL").bind(ahoraIso(), vendedora, fechaPeru()).run();
-      const reg = await env.DB.prepare("SELECT fecha, entrada, salida FROM asistencia WHERE vendedora = ? AND fecha = ?").bind(vendedora, fechaPeru()).first();
+      const r = await env.DB.prepare("UPDATE asistencia SET salida = ? WHERE vendedora = ? AND fecha = ? AND salida IS NULL AND (break_ini IS NULL OR break_fin IS NOT NULL)").bind(ahoraIso(), vendedora, fechaPeru()).run();
+      const reg = await registroHoy();
       if (r.meta.changes) return json({ ok: true, registro: reg });
+      if (reg && !reg.salida) return json({ error: "Estás en break. Marca primero el fin de tu break.", registro: reg }, 409);
       return json({ error: reg ? "Tu salida de hoy ya está registrada y no se puede modificar." : "Primero registra tu ingreso de hoy.", registro: reg || null }, 409);
     }
 
@@ -372,16 +392,17 @@ export default {
         let T = null; try { T = cfg && JSON.parse(cfg.valor); } catch (e) {}
         const CATS = ["piso", "pisadera", "portaplaca", "correlluvia"];
         if (!T || !["hora", ...CATS].every(k => typeof T[k] === "number" && T[k] >= 0)) return json({ faltaTarifas: true, pagos: {} });
-        const asis = (await env.DB.prepare("SELECT vendedora, entrada, salida FROM asistencia WHERE fecha BETWEEN ? AND ?").bind(desde, hasta).all()).results;
+        const asis = (await env.DB.prepare(`SELECT vendedora, ${COLS_ASIS} FROM asistencia WHERE fecha BETWEEN ? AND ?`).bind(desde, hasta).all()).results;
         const partes = (await partesEntre(desde, hasta, "")).filter(p => p.estado === "aprobada");
         const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
         const suma = o => Object.values(o).reduce((s, n) => s + n, 0), pagos = {};
         for (const v of VENDEDORAS) {
           const A = asis.filter(r => r.vendedora === v), P = partes.filter(p => p.vendedora === v), C = P.filter(p => p.etapa !== "preventa"), c = contar(C);
-          const min = Math.round(A.filter(r => r.salida).reduce((s, r) => s + (new Date(r.salida) - new Date(r.entrada)) / 6e4, 0));
+          const D = A.filter(r => r.salida), bruto = D.reduce((s, r) => s + (new Date(r.salida) - new Date(r.entrada)) / 6e4, 0), descanso = D.reduce((s, r) => s + minBreak(r), 0);
+          const min = Math.max(0, Math.round(bruto - descanso));   // solo tiempo trabajado: jornada menos break
           const lineas = CATS.map(k => ({ k, cant: c[k], tarifa: T[k], monto: Math.round(c[k] * T[k] * 100) / 100 }));
           const horas = Math.round(min / 60 * T.hora * 100) / 100, comision = lineas.reduce((s, l) => s + l.monto, 0);
-          pagos[v] = { min, tarifaHora: T.hora, horas, lineas, comision, total: Math.round((horas + comision) * 100) / 100,
+          pagos[v] = { min, minBreak: Math.round(descanso), sinBreak: D.filter(r => !r.break_ini).length, tarifaHora: T.hora, horas, lineas, comision, total: Math.round((horas + comision) * 100) / 100,
             sinSalida: A.filter(r => !r.salida).length, revision: new Set(C.filter(p => p.anul_estado === "solicitada" || p.anul_estado === "reclamada").map(p => p.id)).size,
             pcerradas: suma(contar(C.filter(p => p.etapa === "pcerrada"))), abiertas: suma(contar(P.filter(p => p.etapa === "preventa"))) };
         }
@@ -391,7 +412,7 @@ export default {
       // Asistencia de todas las vendedoras en un rango de fechas (solo lectura)
       if (ruta === "/api/admin/asistencia" && req.method === "GET") {
         const desde = url.searchParams.get("desde") || "2000-01-01", hasta = url.searchParams.get("hasta") || "2999-12-31";
-        const { results } = await env.DB.prepare("SELECT vendedora, fecha, entrada, salida FROM asistencia WHERE fecha BETWEEN ? AND ? ORDER BY fecha, vendedora").bind(desde, hasta).all();
+        const { results } = await env.DB.prepare(`SELECT vendedora, ${COLS_ASIS} FROM asistencia WHERE fecha BETWEEN ? AND ? ORDER BY fecha, vendedora`).bind(desde, hasta).all();
         return json({ hoy: fechaPeru(), vendedoras: VENDEDORAS, registros: results });
       }
 
