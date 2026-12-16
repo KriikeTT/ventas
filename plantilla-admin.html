@@ -139,7 +139,21 @@
   .dbtn:active{transform:scale(.98)}
   .est.anulada{background:var(--warn-soft);color:var(--warn)} .est.proceso{background:var(--pend-soft);color:var(--pend)}
   .reclamo{color:var(--warn)}
-  @media (max-width:640px){.tabla .h-m{display:none}}
+  @media (max-width:640px){.tabla:not(.hallada) .h-m{display:none}}   /* al buscar un cliente, "Anular" se ve también en el celular */
+  /* Buscador de clientes en Ventas */
+  .vcab{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-bottom:12px;scroll-margin-top:84px}
+  .vcab h2{margin:0}
+  .bcli{position:relative;flex:1;min-width:min(100%,280px)}
+  .bcli .in{width:100%;padding-left:38px}
+  .bcli::before{content:"🔎";position:absolute;left:12px;top:9px;font-size:.9rem;pointer-events:none}
+  .bsug{position:absolute;z-index:4;left:0;right:0;top:calc(100% + 4px);margin:0;padding:6px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.22);max-height:360px;overflow:auto}
+  .bsug li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;cursor:pointer}
+  .bsug li.act,.bsug li[role=option]:hover{background:var(--accent-soft)}
+  .bsug small{display:block;color:var(--muted);font-size:.78rem}
+  .bsug mark{background:#ffe58a;color:#111;border-radius:3px;padding:0 1px}
+  .bsug .der{text-align:right;white-space:nowrap}
+  .bsug .nada{cursor:default;color:var(--muted)}
+  .bsel{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 14px;background:var(--accent-soft);border-radius:12px;padding:10px 14px;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -230,8 +244,13 @@
     </section>
 
     <section class="card">
-      <h2>Ventas <span class="muted" id="nVentas"></span></h2>
-      <div class="wrap"><table class="tabla">
+      <div class="vcab" id="vCab">
+        <h2>Ventas <span class="muted" id="nVentas"></span></h2>
+        <div class="bcli"><input class="in" id="bCli" type="search" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Buscar celular o usuario en todas las fechas…" aria-label="Buscar cliente por celular o usuario" role="combobox" aria-expanded="false" aria-controls="bSug">
+          <ul class="bsug" id="bSug" role="listbox" hidden></ul></div>
+      </div>
+      <div class="bsel" id="bSel" hidden><span id="bSelTxt"></span><button class="btn" id="bQuitar" type="button">✕ Quitar búsqueda</button></div>
+      <div class="wrap"><table class="tabla" id="tVentas">
         <thead><tr><th>Fecha</th><th>Vendedora</th><th>Cliente</th><th>Productos</th><th>Cantidad</th><th>Monto</th><th>Estado</th><th class="h-m"></th></tr></thead>
         <tbody id="tabla"></tbody>
       </table></div>
@@ -244,6 +263,7 @@ const API = "__API__";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let clave = null, datos = null, hoy = null;
+const busq = { todas: null, prom: null, sel: null, res: [], act: -1 };   // buscador de clientes
 try { clave = localStorage.getItem("ventasAdmin"); } catch (e) {}
 
 async function api(ruta, opt = {}) {
@@ -302,6 +322,8 @@ async function cargar(inicial) {
   datos.todas = datos.ventas;   // ventas completas; datos.ventas queda con el filtro de tipo de venta
   datos.pendientes.forEach(v => v.items = JSON.parse(v.items || "[]"));
   datos.anulaciones = (datos.anulaciones || []).map(v => ({ ...v, items: JSON.parse(v.items || "[]") }));
+  busq.todas = busq.prom = null;   // tras aprobar o anular, la búsqueda vuelve a leer las ventas
+  if (busq.sel) await cargarTodas();
   filtrarModo();
 }
 /* Tipo de venta. El servidor entrega cada venta dividida en partes (v.etapa), con su parte del descuento:
@@ -354,9 +376,17 @@ function pintar() {
     Object.entries(porV).sort().map(([k, o]) => { const c = cuenta(o.it); return `<div class="stat"><small>${esc(k)}</small><b>${esc(sol(o.m))}</b><small>${c.piso} pisos · ${nV(o.v)} ventas${extra(c)}</small>${filtro ? "" : `<br><small>Preventa Cerrada: ${unidades(pcer.filter(v => v.vendedora === k))} · por cerrar: ${unidades(abiertas.filter(v => v.vendedora === k))}</small>`}</div>`; }).join("") +
     (filtro ? "" : `<div class="stat"><small>Preventa Cerrada · ya incluida en el total</small><b>${esc(sol(suma(pcer)))}</b><small>${pl(unidades(pcer), "producto")}</small></div><div class="stat"><small>Preventas por cerrar · no suman</small><b>${esc(sol(suma(abiertas)))}</b><small>${pl(unidades(abiertas), "producto")}</small></div>`);
 
+  pintarTabla();
+}
+// Tabla de ventas: las del filtro o, si se buscó un cliente, todas las suyas sin importar fechas ni filtros
+function pintarTabla() {
+  const s = busq.sel, V = s && busq.todas ? busq.todas.filter(v => v.clave === s) : datos.ventas;
+  const audit = v => s ? [["Motivo de anulación", v.anul_motivo], ["Reclamo", v.anul_reclamo], ["Respuesta", v.anul_respuesta]].filter(x => x[1]).map(([t, x]) => `<br><span class="muted"><b>${t}:</b> ${esc(x)}</span>`).join("") : "";
+  $("tVentas").classList.toggle("hallada", !!s); $("bSel").hidden = !s;
+  if (s) $("bSelTxt").innerHTML = V.length ? `Mostrando <b>${pl(nV(V), "venta")}</b> de <b>${esc(cliTxt(V[0]))}</b> en todas las fechas` : "Este cliente ya no tiene ventas.";
   $("nVentas").textContent = `(${nV(V)})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${v.etapa && v.etapa !== "sin" ? `<br><span class="est t-${v.etapa}">${MODO[v.etapa]}</span>` : ""}${v.etapa === "pcerrada" ? `<br><span class="muted">registrada el ${esc(ddmm(v.fechaReg))}</span>` : ""}${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}${audit(v)}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${v.etapa && v.etapa !== "sin" ? `<br><span class="est t-${v.etapa}">${MODO[v.etapa]}</span>` : ""}${v.etapa === "pcerrada" ? `<br><span class="muted">registrada el ${esc(ddmm(v.fechaReg))}</span>` : ""}${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
     <td class="h-m">${v.estado === "aprobada" ? (enCurso(v) ? "" : `<button class="btn no" data-anular="${v.id}" style="padding:4px 8px;font-size:.78rem">Anular</button>`) : v.estado === "anulada" ? "" : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
@@ -421,7 +451,7 @@ async function resolverReclamo(v, procede) {
   await api("/api/admin/reclamo", { method: "POST", body: JSON.stringify({ id: v.id, procede, detalle: r.texto }) });
 }
 const buscarVenta = id => {   // siempre la venta completa, aunque la tabla muestre solo una parte
-  const v = [...(datos.todas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
+  const v = [...(datos.todas || []), ...(busq.todas || []), ...(datos.anulaciones || [])].find(v => v.id === id);
   return v && v.full ? { ...v, ...v.full, items: JSON.parse(v.full.items) } : v;
 };
 document.addEventListener("click", async e => {
@@ -449,6 +479,86 @@ $("rangos").onclick = e => {
 ["desde", "hasta"].forEach(id => $(id).onchange = () => { [...$("rangos").children].forEach(x => x.classList.remove("on")); cargar(); });
 $("vend").onchange = () => cargar();
 $("modo").onchange = () => { if (datos) filtrarModo(); };
+
+/* ===== Buscador de clientes: sugiere mientras se escribe, en todas las fechas, y tolera errores de tecleo ===== */
+async function cargarTodas() {
+  if (busq.todas) return busq.todas;
+  const p = busq.prom = busq.prom || api("/api/admin/ventas?desde=2000-01-01&hasta=2999-12-31").then(r => r.ventas.map(v => ({ ...v, items: JSON.parse(v.items || "[]") })));
+  try { const t = await p; if (busq.prom === p) busq.todas = t; return t; }
+  catch (e) { if (busq.prom === p) busq.prom = null; throw e; }
+}
+const normCli = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[@\s]/g, "");
+// Menor cantidad de errores con la que "q" aparece dentro de "t" (letra o número cambiado, de más o de menos)
+function errores(q, t) {
+  let a = new Array(t.length + 1).fill(0);
+  for (let i = 1; i <= q.length; i++) {
+    const b = [i];
+    for (let j = 1; j <= t.length; j++) b[j] = Math.min(a[j - 1] + (q[i - 1] === t[j - 1] ? 0 : 1), a[j] + 1, b[j - 1] + 1);
+    a = b;
+  }
+  return Math.min(...a);
+}
+function buscarClientes(txt) {
+  const tel = /^[\d\s+()-]+$/.test(txt.trim());
+  let q = tel ? txt.replace(/\D/g, "") : normCli(txt);
+  if (tel && q.startsWith("51") && (/^\s*\+/.test(txt) || q.length > 9)) q = q.slice(2);
+  if (!q) return { q, res: [] };
+  const g = new Map();   // las ventas vienen de la más reciente a la más antigua
+  busq.todas.forEach(v => { if (!g.has(v.clave)) g.set(v.clave, []); g.get(v.clave).push(v); });
+  const max = q.length >= 8 ? 2 : q.length >= 4 ? 1 : 0, res = [];
+  g.forEach((vs, clave) => {
+    const t = vs[0].tipo === "celular" ? vs[0].cliente.replace(/\D/g, "") : normCli(vs[0].cliente), p = t.indexOf(q);
+    const pts = p === 0 ? 0 : p > 0 ? 1 : max ? 1 + errores(q, t) : 99;
+    if (pts <= 1 + max) res.push({ clave, vs, pts });
+  });
+  res.sort((a, b) => a.pts - b.pts || (a.vs[0].ts < b.vs[0].ts ? 1 : -1));
+  return { q, res: res.slice(0, 8), mas: Math.max(0, res.length - 8) };
+}
+// Resalta lo escrito aunque el texto mostrado tenga espacios o "@"
+function marcar(txt, q) {
+  let limpio = "", pos = [];
+  [...txt].forEach((c, i) => { const n = normCli(c); if (n && n !== "+") { limpio += n; for (let k = 0; k < n.length; k++) pos.push(i); } });
+  const ini = /^\+51 /.test(txt) ? 2 : 0, p = limpio.indexOf(q, ini); if (p < 0) return esc(txt);
+  const L = [...txt], a = pos[p], b = pos[p + q.length - 1] + 1;
+  return esc(L.slice(0, a).join("")) + "<mark>" + esc(L.slice(a, b).join("")) + "</mark>" + esc(L.slice(b).join(""));
+}
+const abrirSug = si => { $("bSug").hidden = !si; $("bCli").setAttribute("aria-expanded", si ? "true" : "false"); };
+async function sugerirCli() {
+  const txt = $("bCli").value; busq.res = []; busq.act = -1;
+  if (!txt.trim()) return abrirSug(false);
+  if (!busq.todas) {
+    $("bSug").innerHTML = `<li class="nada">Buscando…</li>`; abrirSug(true);
+    try { await cargarTodas(); } catch (e) { $("bSug").innerHTML = `<li class="nada">${esc(e.message)}</li>`; return; }
+    if ($("bCli").value !== txt) return;   // ya se escribió otra cosa: esa búsqueda responde
+  }
+  const { q, res, mas } = buscarClientes(txt); busq.res = res; busq.act = res.length ? 0 : -1;
+  $("bSug").innerHTML = res.map((r, i) => {
+    const v = r.vs[0], ok = r.vs.filter(x => x.estado === "aprobada"), vends = [...new Set(r.vs.map(x => x.vendedora))].join(", ");
+    return `<li role="option" data-i="${i}" class="${i ? "" : "act"}" aria-selected="${!i}"><span><b>${marcar(cliTxt(v), q)}</b>${r.pts > 1 ? ` <small style="display:inline">parecido</small>` : ""}<small>${esc(vends)} · última: ${esc(ddmm(v.fecha))} · ${esc(v.items.map(x => x.nombre).join(", "))}</small></span>
+      <span class="der"><b>${esc(sol(ok.reduce((s, x) => s + montoVenta(x), 0)))}</b><small>${pl(nV(r.vs), "venta")}${r.vs.some(x => x.estado === "anulada") ? " · con anulada" : ""}</small></span></li>`;
+  }).join("") + (mas ? `<li class="nada"><small>Hay ${mas} más. Escribe más dígitos o letras.</small></li>` : "") || `<li class="nada">No hay ningún cliente parecido a “${esc(txt.trim())}”.</li>`;
+  abrirSug(true);
+}
+function elegirCli(i) {
+  const r = busq.res[i]; if (!r) return;
+  busq.sel = r.clave; $("bCli").value = cliTxt(r.vs[0]); abrirSug(false); $("bCli").blur();
+  pintarTabla(); $("vCab").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function quitarCli() { busq.sel = null; busq.res = []; $("bCli").value = ""; abrirSug(false); pintarTabla(); }
+$("bCli").onfocus = () => { if (clave) cargarTodas().catch(() => {}); if (!busq.sel && $("bCli").value.trim()) sugerirCli(); };
+$("bCli").oninput = () => { if (!$("bCli").value.trim()) return quitarCli(); sugerirCli(); };
+$("bCli").onkeydown = e => {
+  if (e.key === "Escape") { e.preventDefault(); return $("bSug").hidden ? quitarCli() : abrirSug(false); }
+  if ($("bSug").hidden || !busq.res.length) return;
+  if (e.key === "Enter") { e.preventDefault(); return elegirCli(busq.act); }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault(); busq.act = (busq.act + (e.key === "ArrowDown" ? 1 : -1) + busq.res.length) % busq.res.length;
+  [...$("bSug").querySelectorAll("[data-i]")].forEach((li, k) => { li.classList.toggle("act", k === busq.act); li.setAttribute("aria-selected", k === busq.act); if (k === busq.act) li.scrollIntoView({ block: "nearest" }); });
+};
+$("bSug").onmousedown = e => e.preventDefault();   // no perder el foco antes del clic
+$("bSug").onclick = e => { const li = e.target.closest("[data-i]"); if (li) elegirCli(+li.dataset.i); };
+$("bCli").onblur = () => setTimeout(() => abrirSug(false), 150);
+$("bQuitar").onclick = quitarCli;
 
 /* ===== Dashboard semana a semana (últimas 12 semanas, lunes a domingo) ===== */
 const COLORES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
