@@ -276,7 +276,7 @@
 
       <label class="lb" for="q">Productos vendidos</label>
       <div class="busca">
-        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca: yaris, 535, correlluvia, pisadera, portaplaca…" role="combobox" aria-expanded="false" aria-controls="sug">
+        <input class="in" id="q" type="search" autocomplete="off" placeholder="Busca: yaris, 535, correlluvia, pisadera, cobertor…" role="combobox" aria-expanded="false" aria-controls="sug">
         <ul class="sug" id="sug" role="listbox" hidden></ul>
       </div>
       <ul class="items" id="items"></ul>
@@ -298,7 +298,7 @@
 
     <div class="card">
       <h2 id="hoyTit">Tus ventas de hoy</h2>
-      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div><div><small>Preventa Cerrada</small><b id="nPreC">0</b></div><div><small>Preventas por cerrar</small><b id="nPreA">0</b></div></div>
+      <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div><div><small>Cobertores</small><b id="nCober">0</b></div><div><small>Preventa Cerrada</small><b id="nPreC">0</b></div><div><small>Preventas por cerrar</small><b id="nPreA">0</b></div></div>
       <ul class="hoy" id="hoy"></ul>
     </div>
   </section>
@@ -308,23 +308,23 @@
 const API = "__API__";
 const DATA = __DATOS__;
 const VENDEDORAS = ["Naye", "Bri"];
-/* Productos: pisos, correlluvias (juegos), pisaderas y portaplacas se cuentan por separado */
-const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : "piso"; };
-const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0, portaplaca: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
-const pl = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+/* Productos: pisos, correlluvias (juegos), pisaderas, portaplacas y cobertores se cuentan por separado */
+const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : /COBERTOR/.test(t) ? "cobertor" : "piso"; };
+const cuenta = items => { const o = { piso: 0, correlluvia: 0, pisadera: 0, portaplaca: 0, cobertor: 0 }; items.forEach(x => o[catDe(x.nombre)] += +x.cant || 0); return o; };
+const pl = (n, s) => `${n} ${s}${n === 1 ? "" : /r$/.test(s) ? "es" : "s"}`;   // cobertor → cobertores
 /* Precios: pisos por filas; correlluvias y pisaderas con el precio de MODELOS (columna PRECIO) */
 const PRECIO_FILAS = { "2F": 360, "3F": 400 };
 const sol = n => "S/ " + (+n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const precioDe = x => x.precio != null && x.precio !== "" ? +x.precio || 0 : (PRECIO_FILAS[x.filas] || 0);
 const montoDe = items => items.reduce((s, x) => s + precioDe(x) * (+x.cant || 0), 0);
 const montoVenta = v => Math.max(0, montoDe(v.items) - (+v.descuento || 0));   // total cobrado: productos menos descuento (combos)
-const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera"), o.portaplaca && pl(o.portaplaca, "portaplaca")].filter(Boolean).join(" · ") || "0 pisos";
+const resumenTxt = o => [o.piso && pl(o.piso, "piso"), o.correlluvia && pl(o.correlluvia, "correlluvia"), o.pisadera && pl(o.pisadera, "pisadera"), o.portaplaca && pl(o.portaplaca, "portaplaca"), o.cobertor && pl(o.cobertor, "cobertor")].filter(Boolean).join(" · ") || "0 pisos";
 
 /* ===== Modelos (mismo formato que la web del almacén) ===== */
 const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const titulo = s => s.toLowerCase().replace(/(^|[\s\/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
-  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
+  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl|Xl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
 const normCod = c => { const m = N(c).match(/\b(CM|BK)-\s*([A-Z]*\d+)/); return m ? m[1] + "-" + m[2] : ""; };
 const limpiaVeh = v => v.replace(/\s+(2F|3F)\b/gi, " ").replace(/\bTODAS LAS \w+/gi, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
   .replace(/\b(19|20)\d\d\s*(\+|(-|al)\s*(19|20)\d\d)?/gi, " ").replace(/\s+/g, " ").trim();
@@ -334,9 +334,9 @@ const anioCorto = a => {
   const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
 };
 const MODELOS = DATA.modelos.map(([veh, filas, cod, anio, est, pre]) => {
-  const v = titulo(limpiaVeh(veh)), c = anioCorto(anio);
+  const cat = catDe(veh), v = titulo(limpiaVeh(veh)), c = cat === "cobertor" ? "" : anioCorto(anio);   // cobertor: la columna AÑO dice para qué autos es
   const nombre = c ? `${v} ${c}` : v;
-  const cat = catDe(veh), cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
+  const cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
   const precio = cat === "piso" ? (PRECIO_FILAS[filas] || 0) : (+pre || 0);
   return { nombre, filas, cod: cd, anio, est: N(est), cat, precio, n: N(`${nombre} ${cd} ${anio} ${filas}`) };
 });
@@ -468,7 +468,7 @@ function agregar(m) {
   const ya = items.find(x => x.id === id && !x.modo);
   // orig = precio original (2F S/360, 3F S/400 o columna PRECIO); con "Modificar precio" solo se puede subir
   const orig = m.libre ? 0 : (+m.precio || PRECIO_FILAS[m.filas] || 0);
-  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: anioCorto(m.anio), libre: !!m.libre || !orig, orig, mod: false, precio: orig || "", cant: 1, modo: "" });
+  if (ya) ya.cant++; else items.push({ id, cod: m.cod, nombre: m.nombre, filas: m.filas, anio: m.cat === "cobertor" ? "" : anioCorto(m.anio), libre: !!m.libre || !orig, orig, mod: false, precio: orig || "", cant: 1, modo: "" });
   $("q").value = ""; $("sug").hidden = true; pintarItems(); aviso($("msg"), "", "");
 }
 $("q").addEventListener("input", sugerir);
@@ -759,7 +759,7 @@ async function cargarHoy() {
     $("hoyTit").textContent = `Tus ventas de hoy · ${fechaCorta(r.fecha)}`;
     $("nVentas").textContent = new Set(validas.map(v => v.id)).size;
     const tot = cuenta(validas.flatMap(v => v.items));
-    $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera; $("nPorta").textContent = tot.portaplaca;
+    $("nPisos").textContent = tot.piso; $("nCorre").textContent = tot.correlluvia; $("nPisa").textContent = tot.pisadera; $("nPorta").textContent = tot.portaplaca; $("nCober").textContent = tot.cobertor;
     $("nMonto").textContent = sol(validas.reduce((s, v) => s + montoVenta(v), 0));
     $("hoy").innerHTML = vs.length ? vs.map(v => {
       const h = new Date(v.ts).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });

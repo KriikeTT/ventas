@@ -60,7 +60,7 @@ if ($faltan) { throw "MODELOS.xlsx: no encuentro los encabezados VEHICULO, FILAS
 for ($r = $fila0 + 1; $r -le $ultimo; $r++) {
   $veh = $m["$($col.veh)$r"]; if (-not $veh) { continue }
   $fil = [string]$m["$($col.fil)$r"]; $cod = [string]$m["$($col.cod)$r"]; $anio = [string]$m["$($col.anio)$r"]; $est = [string]$m["$($col.est)$r"]
-  if ($fil -notmatch '^(2F|3F)$' -and $cod -notmatch '^CM-' -and $veh -notmatch 'CORRE\s*LLUVIA|PISADERA|PORTA\s*PLACA') { continue }   # pisos, correlluvias, pisaderas y portaplacas
+  if ($fil -notmatch '^(2F|3F)$' -and $cod -notmatch '^CM-' -and $veh -notmatch 'CORRE\s*LLUVIA|PISADERA|PORTA\s*PLACA|COBERTOR') { continue }   # pisos, correlluvias, pisaderas, portaplacas y cobertores
   $pre = ""   # columna PRECIO: precio de venta (correlluvias, pisaderas) o estado (AGOTADO, PRE-VENTA)
   if ($est -match '^[\d.,\s]+$') { $pre = ($est -replace ',', '.').Trim(); $est = "" }
   $mods.Add("[" + (J $veh) + "," + (J $fil) + "," + (J $cod) + "," + (J $anio) + "," + (J $est) + "," + (J $pre) + "]")

@@ -52,7 +52,7 @@ const SQL_CIERRES = `CREATE TABLE IF NOT EXISTS cierres (
   fecha TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (venta_id, idx))`;
 const SQL_INDICE_CIERRES = "CREATE INDEX IF NOT EXISTS cierres_fecha ON cierres(fecha, venta_id)";
 // Datos privados (clave "tarifas": pago por hora y comisiones). Se guardan solo en la base, nunca en el código,
-// porque el código es público. Formato: {"hora":0,"piso":0,"pisadera":0,"portaplaca":0,"correlluvia":0}
+// porque el código es público. Formato: {"hora":0,"piso":0,"pisadera":0,"portaplaca":0,"correlluvia":0,"cobertor":0} ("cobertor" es opcional: si falta se paga 0 y el Admin lo avisa)
 const SQL_CONFIG = "CREATE TABLE IF NOT EXISTS config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)";
 // Intentos fallidos de la clave de administrador, para bloquear a quien intente adivinarla
 const SQL_INTENTOS = "CREATE TABLE IF NOT EXISTS intentos (ip TEXT NOT NULL, ts INTEGER NOT NULL)";
@@ -110,7 +110,7 @@ const CATALOGO_URL = "https://ventas.luxuryskincars.com/catalogo.json";
 const PRECIO_FILAS = { "2F": 360, "3F": 400 };
 const N = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 const titulo = s => s.toLowerCase().replace(/(^|[\s\/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
-  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
+  .replace(/\b(Cm|Bk|Sx6|Cx5|Cs35|Cs55|Gx3|Np300|Rav4|Mk2|I10|K3|Cx30|Js2|Jac|T1|S06|S07|L200|Fl|Xl)\b/g, w => w.toUpperCase()).replace(/\bSuv\b/g, "SUV");
 const normCod = c => { const m = N(c).match(/\b(CM|BK)-\s*([A-Z]*\d+)/); return m ? m[1] + "-" + m[2] : ""; };
 const limpiaVeh = v => v.replace(/\s+(2F|3F)\b/gi, " ").replace(/\bTODAS LAS \w+/gi, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")
   .replace(/\b(19|20)\d\d\s*(\+|(-|al)\s*(19|20)\d\d)?/gi, " ").replace(/\s+/g, " ").trim();
@@ -119,12 +119,12 @@ const anioCorto = a => {
   if (r) return `${r[1]}-${r[2]}`;
   const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
 };
-const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : "piso"; };
+const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : /COBERTOR/.test(t) ? "cobertor" : "piso"; };
 function armarCatalogo(data) {
   const porId = new Map(), porNombre = new Map();
   for (const [veh, filas, cod, anio, , pre] of data.modelos || []) {
-    const v = titulo(limpiaVeh(veh)), c = anioCorto(anio), nombre = c ? `${v} ${c}` : v;
-    const cat = catDe(veh), cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
+    const cat = catDe(veh), v = titulo(limpiaVeh(veh)), c = cat === "cobertor" ? "" : anioCorto(anio), nombre = c ? `${v} ${c}` : v;
+    const cd = normCod(cod) || (cat !== "piso" ? N(cod).replace(/\s+/g, "") : "");
     const precio = cat === "piso" ? (PRECIO_FILAS[filas] || 0) : (+pre || 0);
     if (!precio) continue;
     const m = { nombre, filas: String(filas || ""), precio };
@@ -251,7 +251,7 @@ export default {
         if (!(x.precio > 0)) return json({ error: `Escribe el precio de “${x.nombre}”.` }, 400);
       }
       // "pisos" cuenta solo pisos; correlluvias, pisaderas y portaplacas van en items y se suman aparte en las páginas
-      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA|PORTA\s*PLACA/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA|PORTA\s*PLACA|COBERTOR/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
       const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
       // descuento en soles por combos o precios especiales: no puede pasar el subtotal
       const subtotal = items.reduce((s, x) => s + x.precio * x.cant, 0);
@@ -390,17 +390,17 @@ export default {
         const desde = url.searchParams.get("desde") || "2000-01-01", hasta = url.searchParams.get("hasta") || "2999-12-31";
         const cfg = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'tarifas'").first();
         let T = null; try { T = cfg && JSON.parse(cfg.valor); } catch (e) {}
-        const CATS = ["piso", "pisadera", "portaplaca", "correlluvia"];
-        if (!T || !["hora", ...CATS].every(k => typeof T[k] === "number" && T[k] >= 0)) return json({ faltaTarifas: true, pagos: {} });
+        const CATS = ["piso", "pisadera", "portaplaca", "correlluvia", "cobertor"], OPCIONAL = ["cobertor"];
+        if (!T || !["hora", ...CATS].every(k => (OPCIONAL.includes(k) && T[k] == null) || (typeof T[k] === "number" && T[k] >= 0))) return json({ faltaTarifas: true, pagos: {} });
         const asis = (await env.DB.prepare(`SELECT vendedora, ${COLS_ASIS} FROM asistencia WHERE fecha BETWEEN ? AND ?`).bind(desde, hasta).all()).results;
         const partes = (await partesEntre(desde, hasta, "")).filter(p => p.estado === "aprobada");
-        const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
+        const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0, cobertor: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
         const suma = o => Object.values(o).reduce((s, n) => s + n, 0), pagos = {};
         for (const v of VENDEDORAS) {
           const A = asis.filter(r => r.vendedora === v), P = partes.filter(p => p.vendedora === v), C = P.filter(p => p.etapa !== "preventa"), c = contar(C);
           const D = A.filter(r => r.salida), bruto = D.reduce((s, r) => s + (new Date(r.salida) - new Date(r.entrada)) / 6e4, 0), descanso = D.reduce((s, r) => s + minBreak(r), 0);
           const min = Math.max(0, Math.round(bruto - descanso));   // solo tiempo trabajado: jornada menos break
-          const lineas = CATS.map(k => ({ k, cant: c[k], tarifa: T[k], monto: Math.round(c[k] * T[k] * 100) / 100 }));
+          const lineas = CATS.map(k => T[k] == null ? { k, cant: c[k], tarifa: 0, monto: 0, sinTarifa: true } : { k, cant: c[k], tarifa: T[k], monto: Math.round(c[k] * T[k] * 100) / 100 });
           const horas = Math.round(min / 60 * T.hora * 100) / 100, comision = lineas.reduce((s, l) => s + l.monto, 0);
           pagos[v] = { min, minBreak: Math.round(descanso), sinBreak: D.filter(r => !r.break_ini).length, tarifaHora: T.hora, horas, lineas, comision, total: Math.round((horas + comision) * 100) / 100,
             sinSalida: A.filter(r => !r.salida).length, revision: new Set(C.filter(p => p.anul_estado === "solicitada" || p.anul_estado === "reclamada").map(p => p.id)).size,
