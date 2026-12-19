@@ -67,13 +67,17 @@ for ($r = $fila0 + 1; $r -le $ultimo; $r++) {
 }
 $fecha = (Get-Date).ToString("dd/MM/yyyy HH:mm")
 $datos = "{`"fecha`":" + (J $fecha) + ",`"modelos`":[" + ($mods -join ",") + "]}"
+# Marcas y modelos del mercado peruano (mini formulario "Registro de preventa nueva")
+$marcas = @([IO.File]::ReadAllLines("$aqui\marcas-peru.txt", [Text.Encoding]::UTF8) | Where-Object { $_ -match '^[^#:]+:\s*\S' } | ForEach-Object {
+  $p = $_.Split(":", 2); "[" + (J $p[0]) + ",[" + (($p[1].Split(",") | ForEach-Object { J $_ }) -join ",") + "]]" })
+$marcasJs = "[" + ($marcas -join ",") + "]"
 $logo = [IO.File]::ReadAllText("$aqui\..\shalom-form\img-logo.txt", [Text.Encoding]::UTF8).Trim()
 
 # Lista de modelos y precios que el Worker lee para no aceptar precios menores al original
 [IO.File]::WriteAllText("$aqui\catalogo.json", $datos, (New-Object Text.UTF8Encoding($false)))
 
 foreach ($p in @(@("plantilla.html", "index.html"), @("plantilla-admin.html", "admin.html"))) {
-  $html = [IO.File]::ReadAllText("$aqui\$($p[0])", [Text.Encoding]::UTF8).Replace("__DATOS__", $datos).Replace("__LOGO__", $logo).Replace("__API__", $Api)
+  $html = [IO.File]::ReadAllText("$aqui\$($p[0])", [Text.Encoding]::UTF8).Replace("__DATOS__", $datos).Replace("__MARCAS__", $marcasJs).Replace("__LOGO__", $logo).Replace("__API__", $Api)
   [IO.File]::WriteAllText("$aqui\$($p[1])", $html, (New-Object Text.UTF8Encoding($false)))
 }
 Write-Output ("Listo: {0} modelos -> index.html y admin.html ({1})" -f $mods.Count, $fecha)

@@ -169,6 +169,19 @@
   .dbtn.no{border-color:var(--warn);color:var(--warn);background:transparent}
   .dbtn.sec{background:transparent}
   .dbtn:active{transform:scale(.98)}
+  /* Registro de preventa nueva (mini formulario aparte) */
+  .nueva{padding:0;border-left:5px solid var(--brand-blue)}
+  .nueva summary{list-style:none;cursor:pointer;padding:16px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.05rem}
+  .nueva summary::-webkit-details-marker{display:none}
+  .nueva summary small{display:block;color:var(--muted);font-weight:400;font-size:.84rem;margin-top:2px}
+  .nueva summary::after{content:"";margin-left:auto;flex:none;width:10px;height:10px;border-right:2.5px solid var(--muted);border-bottom:2.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+  .nueva[open] summary::after{transform:rotate(-135deg)}
+  .nueva .cuerpo{padding:0 16px 16px}
+  .combo{position:relative}
+  .combo .in{padding-right:40px}
+  .combo::after{content:"";position:absolute;right:18px;top:20px;width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+  .combo .sug{position:static;margin-top:6px;max-height:250px;box-shadow:none}
+  .in:disabled{opacity:.55}
   .login{max-width:560px}
   /* ===== Portada (sin sesión): logo grande y texto a la izquierda, cartillas a la derecha ===== */
   [hidden]{display:none!important}
@@ -301,12 +314,36 @@
       <div class="resumen"><div class="ancho"><small>Monto vendido</small><b id="nMonto">S/ 0.00</b></div><div class="ancho"><small>Ventas</small><b id="nVentas">0</b></div><div><small>Pisos</small><b id="nPisos">0</b></div><div><small>Correlluvias</small><b id="nCorre">0</b></div><div><small>Pisaderas</small><b id="nPisa">0</b></div><div><small>Portaplacas</small><b id="nPorta">0</b></div><div><small>Cobertores</small><b id="nCober">0</b></div><div><small>Preventa Cerrada</small><b id="nPreC">0</b></div><div><small>Preventas por cerrar</small><b id="nPreA">0</b></div></div>
       <ul class="hoy" id="hoy"></ul>
     </div>
+
+    <!-- Segunda modalidad de preventa: pisos que no están en MODELOS y se piden al proveedor -->
+    <details class="card nueva" id="nueva">
+      <summary><span>📝 Registro de preventa nueva<small>Para pisos que no están en nuestra lista</small></span></summary>
+      <div class="cuerpo">
+        <label class="lb" for="nvMarca">Marca</label>
+        <div class="combo"><input class="in" id="nvMarca" autocomplete="off" autocapitalize="words" maxlength="25" placeholder="Elige o escribe la marca" role="combobox" aria-expanded="false" aria-controls="nvMarcaL"><ul class="sug" id="nvMarcaL" role="listbox" hidden></ul></div>
+        <label class="lb" for="nvModelo">Modelo</label>
+        <div class="combo"><input class="in" id="nvModelo" autocomplete="off" autocapitalize="words" maxlength="28" placeholder="Primero elige la marca" role="combobox" aria-expanded="false" aria-controls="nvModeloL" disabled><ul class="sug" id="nvModeloL" role="listbox" hidden></ul></div>
+        <label class="lb" for="nvAnio">Año</label>
+        <input class="in" id="nvAnio" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Ej. 2024">
+        <div class="aviso pend" id="nvYa" hidden></div>
+        <label class="lb">Filas</label>
+        <div class="seg" id="nvFilas"><button type="button" data-f="2F" aria-pressed="false">2 filas</button><button type="button" data-f="3F" aria-pressed="false">3 filas</button></div>
+        <label class="lb" for="nvPrecio">Precio</label>
+        <div class="pre"><span>S/</span><input class="in" id="nvPrecio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Se llena al elegir las filas"></div>
+        <label class="lb">Cliente</label>
+        <div class="seg" id="nvTipo"><button type="button" data-t="celular" class="on" aria-pressed="true">Celular</button><button type="button" data-t="usuario" aria-pressed="false">@ Usuario</button></div>
+        <div class="pre" style="margin-top:10px"><span id="nvPref">+51</span><input class="in" id="nvCliente" inputmode="tel" autocomplete="off" placeholder="9XX XXX XXX" aria-label="Cliente"></div>
+        <div class="aviso" id="nvMsg" hidden></div>
+        <button class="go" id="nvGuardar" type="button">Guardar preventa nueva</button>
+      </div>
+    </details>
   </section>
 </main>
 
 <script>
 const API = "__API__";
 const DATA = __DATOS__;
+const MARCAS = __MARCAS__;   // [marca, [modelos]] del mercado peruano (marcas-peru.txt)
 const VENDEDORAS = ["Naye", "Bri"];
 /* Productos: pisos, correlluvias (juegos), pisaderas, portaplacas y cobertores se cuentan por separado */
 const catDe = s => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : /COBERTOR/.test(t) ? "cobertor" : "piso"; };
@@ -418,9 +455,9 @@ $("tipoSeg").onclick = e => {
   $("cliente").placeholder = tipo === "celular" ? "9XX XXX XXX" : "usuario del cliente";
   $("cliente").value = ""; aviso($("cliMsg"), "", ""); $("cliente").focus();
 };
-function clienteValido() {
-  const v = $("cliente").value.trim();
-  if (tipo === "celular") { const d = v.replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; }
+function clienteValido(campo = "cliente", t = tipo) {
+  const v = $(campo).value.trim();
+  if (t === "celular") { const d = v.replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; }
   const u = v.replace(/^@+/, "").replace(/\s+/g, ""); return u.length >= 2 ? u : "";
 }
 let tCli = null, revisado = "";
@@ -486,7 +523,8 @@ $("q").addEventListener("blur", () => setTimeout(() => $("sug").hidden = true, 1
 /* Tipo de venta por producto. Se muestra cuando el servidor (Worker) ya sabe guardarlo */
 const MODO = { preventa: "Preventa", cerrada: "Venta cerrada" };
 let modosOn = false;
-const itemTxt = x => `${x.cant}× ${x.nombre}${x.cerrada ? " (Preventa Cerrada)" : MODO[x.modo] ? ` (${MODO[x.modo]})` : ""}`;
+const NUEVA = " (Preventa nueva)";   // marca con la que se guarda la segunda modalidad; el panel Admin la reconoce por este texto
+const itemTxt = x => `${x.cant}× ${x.nombre}${x.cerrada ? " (Preventa Cerrada)" : x.nombre.endsWith(NUEVA) ? "" : MODO[x.modo] ? ` (${MODO[x.modo]})` : ""}`;
 function pintarItems() {
   $("items").innerHTML = items.map((x, k) => `<li><div class="nom"><b>${esc(x.nombre)}</b><small>${esc([x.cod, x.filas || x.anio].filter(Boolean).join(" · ") || (x.libre ? "Escrito a mano" : ""))}</small>${x.libre ? `<br><input class="precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio S/" data-p="${k}" value="${esc(x.precio)}" aria-label="Precio de ${esc(x.nombre)}">` : `<small> · ${x.mod ? `<s>${esc(sol(x.orig))}</s> → <b class="nuevo">${esc(sol(precioDe(x)))}</b>` : esc(sol(x.orig))}${x.cant > 1 ? " c/u" : ""}</small>
       <label class="modp"><input type="checkbox" data-m="${k}"${x.mod ? " checked" : ""}> Modificar precio</label>${x.mod ? `<div class="modbox">Nuevo precio S/ <input class="precio" type="number" inputmode="decimal" min="${x.orig}" step="0.01" data-p="${k}" value="${esc(x.precio)}" aria-label="Nuevo precio de ${esc(x.nombre)}"><small>Debe ser mayor a ${esc(sol(x.orig))}</small></div>` : ""}`}${modosOn ? `
@@ -745,6 +783,90 @@ $("prevLista").onclick = async e => {
     if (er.status === 401) return $("salir").click();
     b.disabled = false; cargarPreventas(); aviso($("prevMsg"), "mal", er.message);
   }
+};
+
+/* ===== Registro de preventa nueva: marca y modelo con filtro, año a mano ===== */
+const plana = s => N(s).replace(/[^A-Z0-9]/g, "");   // CX-5 = CX5, CR-V = CRV
+const modelosDe = m => (MARCAS.find(x => plana(x[0]) === plana(m)) || [, []])[1];
+function combo(id, opciones, alElegir) {
+  const inp = $(id), ul = $(id + "L"); let lista = [], act = -1, ult = "";
+  const cerrar = () => { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); };
+  const poner = v => { inp.value = v; cerrar(); if (v !== ult) { ult = v; alElegir(v); } };
+  const pintar = todo => {
+    const q = todo ? "" : plana(inp.value), ops = opciones();
+    lista = ops.filter(o => plana(o).includes(q)).sort((a, b) => q ? plana(b).startsWith(q) - plana(a).startsWith(q) : 0); act = -1;
+    const libre = inp.value.trim().replace(/\s+/g, " "), nuevo = !todo && q && !ops.some(o => plana(o) === q);
+    ul.innerHTML = lista.map((o, k) => `<li><button type="button" role="option" tabindex="-1" data-k="${k}">${esc(o)}</button></li>`).join("") +
+      (nuevo ? `<li><button type="button" role="option" tabindex="-1" data-k="${lista.push(libre) - 1}"><span>Usar “${esc(libre)}”</span><small>No está en la lista</small></button></li>` : "");
+    ul.hidden = !lista.length; inp.setAttribute("aria-expanded", !ul.hidden); ul.scrollTop = 0;
+  };
+  inp.addEventListener("focus", () => { pintar(true); inp.select(); });
+  inp.addEventListener("click", () => { if (ul.hidden) pintar(true); });
+  inp.addEventListener("input", () => pintar(false));
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Escape") return cerrar();
+    if (ul.hidden) return;
+    const bs = [...ul.querySelectorAll("button")];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); act = act < 0 && e.key === "ArrowUp" ? bs.length - 1 : (act + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length; bs.forEach((b, k) => b.classList.toggle("act", k === act)); bs[act].scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter") { e.preventDefault(); if (act >= 0 || inp.value.trim()) poner(lista[Math.max(0, act)]); }
+  });
+  // Al salir del campo: si coincide con la lista usa ese nombre; si no, queda lo escrito
+  inp.addEventListener("blur", () => { const v = inp.value.trim().replace(/\s+/g, " "); poner(opciones().find(o => plana(o) === plana(v)) || v); });
+  ul.addEventListener("mousedown", e => e.preventDefault());
+  ul.addEventListener("click", e => { const b = e.target.closest("button"); if (b) poner(lista[+b.dataset.k]); });
+}
+let nvFilas = "", nvTipo = "celular";
+combo("nvMarca", () => MARCAS.map(x => x[0]), v => {
+  $("nvModelo").value = ""; $("nvModelo").dispatchEvent(new Event("blur")); $("nvModelo").disabled = !v;
+  $("nvModelo").placeholder = v ? "Elige o escribe el modelo" : "Primero elige la marca"; nvRevisar();
+});
+combo("nvModelo", () => modelosDe($("nvMarca").value), () => nvRevisar());
+$("nvAnio").oninput = () => { $("nvAnio").value = $("nvAnio").value.replace(/\D/g, ""); nvRevisar(); };
+// Si el piso sí está en la lista, avisa para que se venda por el formulario normal
+function nvRevisar() {
+  const ma = plana($("nvMarca").value), mo = plana($("nvModelo").value), a = +$("nvAnio").value;
+  const m = ma && mo && a > 1980 && MODELOS.find(x => {
+    if (x.cat !== "piso") return false;
+    const n = plana(x.nombre.replace(/\s+\d{4}(\+|-\d{4})?$/, "")), r = anioCorto(x.anio).match(/(\d{4})(\+|-(\d{4}))?/);
+    return r && (n === ma + mo || n === mo) && a >= +r[1] && (r[2] === "+" || a <= +(r[3] || r[1]));
+  });
+  aviso($("nvYa"), "pend", m ? `Este piso ya está en nuestra lista: ${m.nombre}${m.cod ? " (" + m.cod + ")" : ""}${/AGOTADO/.test(m.est) ? ", agotado" : ""}. Si es el mismo, regístralo arriba en “Nueva venta”.` : "");
+}
+const nvMarcar = (caja, d, v) => [...$(caja).children].forEach(b => { const on = b.dataset[d] === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+$("nvFilas").onclick = e => { const b = e.target.closest("button"); if (!b) return; nvFilas = b.dataset.f; nvMarcar("nvFilas", "f", nvFilas); $("nvPrecio").value = PRECIO_FILAS[nvFilas]; };
+$("nvTipo").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return; nvTipo = b.dataset.t; nvMarcar("nvTipo", "t", nvTipo);
+  const cel = nvTipo === "celular"; $("nvPref").textContent = cel ? "+51" : "@";
+  $("nvCliente").inputMode = cel ? "tel" : "text"; $("nvCliente").placeholder = cel ? "9XX XXX XXX" : "usuario del cliente"; $("nvCliente").value = ""; $("nvCliente").focus();
+};
+$("nvGuardar").onclick = async () => {
+  if (guardando) return;
+  const mal = (t, id) => { aviso($("nvMsg"), "mal", t); if (id) $(id).focus(); };
+  const ma = $("nvMarca").value.trim(), mo = $("nvModelo").value.trim(), an = $("nvAnio").value, precio = +$("nvPrecio").value || 0, c = clienteValido("nvCliente", nvTipo);
+  if (!ma) return mal("Elige la marca.", "nvMarca");
+  if (!mo) return mal("Elige el modelo.", "nvModelo");
+  if (!/^(19|20)\d\d$/.test(an) || +an > new Date().getFullYear() + 2) return mal("Escribe el año del vehículo (4 números).", "nvAnio");
+  if (!nvFilas) return mal("Indica si es de 2 o 3 filas.");
+  if (precio < PRECIO_FILAS[nvFilas]) return mal(`El precio de ${nvFilas[0]} filas no puede ser menor a ${sol(PRECIO_FILAS[nvFilas])}.`, "nvPrecio");
+  if (!c) return mal(nvTipo === "celular" ? "Escribe el celular del cliente (9 dígitos)." : "Escribe el usuario del cliente.", "nvCliente");
+  guardando = true; aviso($("nvMsg"), "", "");
+  const nombre = `${ma} ${mo} ${an}`;
+  const ok = await dialogo({
+    titulo: "Guardar preventa nueva",
+    html: `<div class="caja"><small>Piso que no está en nuestra lista</small><b>${esc(nombre)}</b><br>${nvFilas[0]} filas · ${esc(sol(precio))}<br>${esc(nvTipo === "celular" ? "+51 " + c : "@" + c)}</div><p>Confirma con el cliente el <b>modelo y año exactos</b>. Se contará como venta el día que la cierres en “Mis preventas”.</p>`,
+    botones: [{ texto: "Aceptar y guardar", valor: "ok", clase: "prim" }, { texto: "Revisar otra vez", valor: null, clase: "sec" }],
+  });
+  if (ok.valor !== "ok") { guardando = false; return; }
+  $("nvGuardar").disabled = true;
+  try {
+    const r = await api("/api/venta", { method: "POST", body: JSON.stringify({ tipo: nvTipo, cliente: nvTipo === "celular" ? c : "@" + c, items: [{ cod: "", nombre: nombre + NUEVA, filas: nvFilas, precio, cant: 1, modo: "preventa" }], descuento: 0 }) });
+    if (r.estado === "pendiente") aviso($("nvMsg"), "pend", `${nombre}: guardada como pendiente. ${r.nota}. El administrador la tiene que aprobar.`);
+    else aviso($("nvMsg"), "ok", `Preventa nueva guardada: ${nombre}. Ya está en “Mis preventas”.`);
+    $("nvMarca").value = ""; $("nvMarca").dispatchEvent(new Event("blur")); $("nvAnio").value = $("nvPrecio").value = $("nvCliente").value = ""; nvFilas = ""; nvMarcar("nvFilas", "f", ""); nvRevisar();
+    cargarHoy();
+  } catch (e) {
+    if (e.status === 401) { mal("Tu PIN cambió o expiró. Vuelve a entrar."); setTimeout(() => $("salir").click(), 1500); } else mal(e.message);
+  } finally { guardando = false; $("nvGuardar").disabled = false; }
 };
 
 /* ===== Ventas de hoy ===== */

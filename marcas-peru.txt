@@ -1,0 +1,64 @@
+# Marcas y modelos del mercado peruano para el mini formulario "Registro de preventa nueva".
+# Formato:  Marca: modelo, modelo, modelo
+# Fuentes (18/12/2026): neoauto.com y autocosmos.com.pe, más los modelos de MODELOS.xlsx.
+# Para agregar una marca o modelo: escríbelo aquí, ejecuta construir.ps1 y publica.
+Audi: A1, A3, A4, A5, A6, A7, A8, E-tron, Q2, Q3, Q5, Q7, Q8, S3, SQ5, TT
+BAIC: X35, X55, X55 Plus, X7
+BMW: Serie 1, Serie 2, Serie 3, Serie 4, Serie 5, Serie 7, i4, i5, iX, iX1, iX3, X1, X2, X3, X4, X5, X6, X7, Z4
+BYD: Dolphin, F3, Han, Seagull, Seal, Sealion 7, Song Plus, Tang, Yuan Plus, Yuan Up
+Changan: Alsvin, CS15, CS35, CS35 Plus, CS55, CS55 Plus, CS75, F70, Grand Supervan, Grand Van Turismo, Honor, Honor S, UNI-K, UNI-T, X7, X7 Plus
+Chery: Arrizo 5, Arrizo 5 Pro, Fulwin, Himla, Tiggo, Tiggo 2, Tiggo 2 Pro, Tiggo 2 Pro Max, Tiggo 3, Tiggo 4, Tiggo 4 Pro, Tiggo 5, Tiggo 7, Tiggo 7 Pro, Tiggo 7 CSH, Tiggo 8, Tiggo 8 Pro, Tiggo 8 Pro Max, Tiggo 8 CSH
+Chevrolet: Aveo, Camaro, Captiva, Cobalt, Colorado, Corsa, Cruze, Equinox, Groove, Groove RS, Joy, Montana, N300, N400, Onix, Optra, Orlando, Prisma, Sail, Silverado, Sonic, Spark, Spin, Suburban, Tahoe, Tracker, Traverse
+Citroën: Berlingo, C3, C4, C4 Cactus, C5 Aircross, C-Elysée, Jumper, Jumpy
+Cupra: Formentor, León, Terramar
+DFSK: Glory 330, Glory 500, Glory 560, Glory 580, Glory 600, Glory iX5, Glory SX6, C31, C35, C37, K01S, K05S, K07S
+Dodge: Caravan, Challenger, Durango, Journey
+Dongfeng: AX4, AX7 Mach, Mage, Nami Box, Rich 6, S50, S500, Shine, Shine GS, Shine Max, SX5, SX6, SX6 Pro, T5 Evo, Yixuan
+Fiat: 500, Argo, Fastback, Fiorino, Grand Siena, Linea, Mobi, Palio, Pulse, Siena
+Ford: Bronco, Bronco Sport, EcoSport, Edge, Escape, Expedition, Explorer, F-150, F-150 Raptor, Fusion, Maverick, Mustang, Ranger, Ranger Raptor, Territory
+Foton: Gratour, K1, K2, TM1, TM2, Toano, Tunland, View
+GAC: Emkoo, Empow, Emzoom, GS3, GS3 Power, GS4, GS8
+Geely: Azkarra, Cityray, Coolray, Coolray Lite, Emgrand GS, EX5, GX3, GX3 Pro, Okavango, Starray, Tugella
+Great Wall: M4, Poer, Voleex C30, Wingle 5, Wingle 7
+Haval: Dargo, H6, H7, Jolion, Tank 300
+Honda: Accord, BR-V, City, Civic, CR-V, HR-V, Odyssey, Pilot, WR-V, ZR-V
+Hyundai: Accent, Creta, Elantra, Grand Creta, Grand i10, H-1, H-100, i10, i20, i30, Ioniq, Kona, Palisade, Santa Fe, Sonata, Staria, Tucson, Veloster, Venue, Verna
+Isuzu: D-Max
+JAC: J4, J6, JS2, JS3, JS4, JS6, JS8, Refine, S2, S3, Sunray, T6, T8, T8 Pro, T9, X200
+Jaecoo: J5, J8
+Jaguar: E-Pace, F-Pace, XE
+Jeep: Avenger, Cherokee, Commander, Compass, Gladiator, Grand Cherokee, Grand Cherokee L, Liberty, Patriot, Renegade, Wrangler
+Jetour: Dashing, T1, Traveller T2, X50, X70, X70 Plus, X90 Plus
+Jinbei: F50, H2L, Haise, Konect
+JMC: Grand Vigus, Touring, Vigus, Vigus Plus
+Kaiyi: X3
+Kia: Cadenza, Carens, Carnival, Cerato, EV5, K2700, K3, K3 Cross, Niro, Optima, Picanto, Rio, Seltos, Soluto, Sonet, Sorento, Soul, Sportage, Tasman, Towner
+KYC: T3, V3, V5, V7 Plus, X5
+Land Rover: Defender, Discovery, Discovery Sport, Freelander, Range Rover, Range Rover Evoque, Range Rover Sport, Range Rover Velar
+Lexus: CT, GX, IS, LX, NX, RX, UX
+Mahindra: Pik Up, Scorpio, XUV500
+Maxus: D60, G10, T60, T90, V80, V90
+Mazda: 2, 3, 6, BT-50, CX-3, CX-30, CX-5, CX-60, CX-9, CX-90, MX-5
+Mercedes-Benz: Clase A, Clase B, Clase C, Clase E, Clase G, Clase S, CLA, CLS, EQB, GLA, GLB, GLC, GLE, GLK, GLS, ML, Sprinter
+MG: MG3, MG5, MG6, GT, HS, One, RX5, RX8, ZS, ZX, ZX Plus
+Mini: Aceman, Clubman, Cooper, Countryman
+Mitsubishi: ASX, Destinator, Eclipse Cross, L200 / Triton, L300, Lancer, Mirage G4, Montero, Montero Sport, Outlander, Outlander Sport, Xpander, Xpander Cross
+Nissan: Almera, Frontier NP300, Juke, Kicks, Kicks Play, March, Murano, Navara, Note, Pathfinder, Patrol, Qashqai, Sentra, Tiida, Urvan, V-Drive, Versa, X-Terra, X-Trail
+Omoda: C5, C7
+Peugeot: 2008, 206, 207, 208, 3008, 301, 307, 308, 5008, Boxer, Landtrek, Partner, Traveller
+Porsche: 718, 911, Cayenne, Macan, Panamera, Taycan
+RAM: 700, 1000, 1500, 2500, Rampage, V700
+Renault: Arkana, Captur, Duster, Fluence, Kangoo, Kardian, Koleos, Kwid, Logan, Master, Megane, Oroch, Stepway
+Seat: Arona, Ateca, Ibiza, León, Terraco
+Skoda: Octavia
+Soueast: DX3, S06, S07
+SsangYong: Actyon Sports, Korando, Musso Grand, Musso Short, Rexton, Rodius, Stavic, Tivoli, Torres
+Subaru: Crosstrek, Evoltis, Forester, Impreza, Legacy, Outback, Trailseeker, WRX, XV
+Suzuki: Alto, APV, Baleno, Celerio, Ciaz, Dzire, Ertiga, Fronx, Grand Nomade, Grand Vitara, Jimny, S-Cross, S-Presso, Swift, SX4, Vitara, XL7
+SWM: G01F
+Tesla: Model 3
+Toyota: 4Runner, Agya, Auris, Avanza, Avanza Veloz, C-HR, Camry, Corolla, Corolla Cross, Etios, FJ Cruiser, Fortuner, Hiace, Highlander, Hilux, Land Cruiser, Land Cruiser 300, Land Cruiser Prado, Prius, Raize, RAV4, Rush, Sequoia, Tacoma, Urban Cruiser, Yaris, Yaris Cross
+Volkswagen: Amarok, Bora, Crafter, CrossFox, Gol, Golf, Jetta, Nivus, Passat, Polo, Saveiro, T-Cross, Taos, Tera, Teramont, Tiguan, Touareg, Virtus, Voyage
+Volvo: C40, EC40, EX30, EX40, S40, S60, V40, XC40, XC60, XC90
+Wuling: Cargo
+ZX Auto: Terralord

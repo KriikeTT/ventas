@@ -202,7 +202,7 @@
         </div>
         <input class="in" type="date" id="desde" aria-label="Desde"> <input class="in" type="date" id="hasta" aria-label="Hasta">
         <select id="vend" aria-label="Vendedora"><option value="">Todas</option></select>
-        <select id="modo" aria-label="Tipo de venta"><option value="">Todos los tipos de venta</option><option value="cerrada">Venta cerrada</option><option value="pcerrada">Preventa Cerrada</option><option value="preventa">Preventa (por cerrar)</option><option value="sin">Sin clasificar</option></select>
+        <select id="modo" aria-label="Tipo de venta"><option value="">Todos los tipos de venta</option><option value="cerrada">Venta cerrada</option><option value="pcerrada">Preventa Cerrada</option><option value="preventa">Preventa (por cerrar)</option><option value="nueva">Preventa nueva (piso fuera de lista)</option><option value="sin">Sin clasificar</option></select>
       </div>
       <div class="muted" id="modoNota" style="margin-bottom:12px" hidden></div>
       <div class="stats" id="stats"></div>
@@ -331,14 +331,16 @@ async function cargar(inicial) {
 const MODO = { cerrada: "Venta cerrada", pcerrada: "Preventa Cerrada", preventa: "Preventa", sin: "Sin clasificar" };
 const modoDe = x => x.modo === "preventa" ? (x.cerrada ? "pcerrada" : "preventa") : x.modo === "cerrada" ? "cerrada" : "sin";
 const etapa = v => v.etapa || "sin";
+/* Preventa nueva: segunda modalidad, para pisos que no están en MODELOS. El formulario la guarda como preventa con esta marca al final del nombre */
+const esNueva = v => v.items.some(x => /\(Preventa nueva\)$/.test(x.nombre));
 const nV = lista => new Set(lista.map(v => v.id)).size;   // una venta dividida en partes se cuenta una sola vez
-const contables = () => datos.ventas.filter(v => v.estado === "aprobada" && ($("modo").value === "preventa" || etapa(v) !== "preventa"));
+const contables = () => datos.ventas.filter(v => v.estado === "aprobada" && (["preventa", "nueva"].includes($("modo").value) || etapa(v) !== "preventa"));
 const unidades = lista => lista.reduce((s, v) => s + v.items.reduce((t, x) => t + (+x.cant || 0), 0), 0);
 function filtrarModo() {
   const m = $("modo").value;
-  datos.ventas = m ? datos.todas.filter(v => etapa(v) === m) : datos.todas;
+  datos.ventas = m === "nueva" ? datos.todas.filter(esNueva) : m ? datos.todas.filter(v => etapa(v) === m) : datos.todas;
   $("modoNota").hidden = !m;
-  $("modoNota").textContent = m ? `Mostrando solo: ${MODO[m]}. ${{ sin: "Son las ventas registradas antes de existir esta opción.", preventa: "Aún no se cuentan como venta; aquí ves cuánto suman las registradas en estas fechas.", pcerrada: "Se cuentan en la fecha en que se cerraron.", cerrada: "Si una venta tiene varios tipos, se cuenta solo esta parte." }[m]}` : "";
+  $("modoNota").textContent = m ? `Mostrando solo: ${MODO[m] || "Preventa nueva"}. ${{ nueva: "Pisos que no están en la lista y se piden al proveedor. Aquí se suman las cerradas y las que faltan cerrar; en los totales generales cuentan recién al cerrarse.", sin: "Son las ventas registradas antes de existir esta opción.", preventa: "Aún no se cuentan como venta; aquí ves cuánto suman las registradas en estas fechas.", pcerrada: "Se cuentan en la fecha en que se cerraron.", cerrada: "Si una venta tiene varios tipos, se cuenta solo esta parte." }[m]}` : "";
   pintar();
 }
 const cliTxt = v => v.tipo === "celular" ? "+51 " + v.cliente.replace(/(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3") : v.cliente;
@@ -386,7 +388,7 @@ function pintarTabla() {
   if (s) $("bSelTxt").innerHTML = V.length ? `Mostrando <b>${pl(nV(V), "venta")}</b> de <b>${esc(cliTxt(V[0]))}</b> en todas las fechas` : "Este cliente ya no tiene ventas.";
   $("nVentas").textContent = `(${nV(V)})`;
   $("tabla").innerHTML = V.length ? V.map(v => `<tr><td>${esc(ddmm(v.fecha))}<br><span class="muted">${esc(hora(v))}</span></td><td>${esc(v.vendedora)}</td><td>${esc(cliTxt(v))}</td>
-    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}${audit(v)}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${v.etapa && v.etapa !== "sin" ? `<br><span class="est t-${v.etapa}">${MODO[v.etapa]}</span>` : ""}${v.etapa === "pcerrada" ? `<br><span class="muted">registrada el ${esc(ddmm(v.fechaReg))}</span>` : ""}${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
+    <td>${esc(modTxt(v))}${v.nota ? `<br><span class="muted">${esc(v.nota)}</span>` : ""}${audit(v)}</td><td>${esc(resumenTxt(cuenta(v.items)))}</td><td style="white-space:nowrap">${esc(sol(montoVenta(v)))}${+v.descuento ? `<br><span class="muted">desc. −${esc(sol(v.descuento))}</span>` : ""}</td><td><span class="est ${v.estado}">${v.estado}</span>${v.etapa && v.etapa !== "sin" ? `<br><span class="est t-${v.etapa}">${MODO[v.etapa]}${esNueva(v) ? " · nueva" : ""}</span>` : ""}${v.etapa === "pcerrada" ? `<br><span class="muted">registrada el ${esc(ddmm(v.fechaReg))}</span>` : ""}${enCurso(v) ? `<br><span class="est proceso">anulación en proceso</span>` : ""}</td>
     <td class="h-m">${v.estado === "aprobada" ? (enCurso(v) ? "" : `<button class="btn no" data-anular="${v.id}" style="padding:4px 8px;font-size:.78rem">Anular</button>`) : v.estado === "anulada" ? "" : `<button class="btn ok" data-id="${v.id}" data-e="aprobada" style="padding:4px 8px;font-size:.78rem">Aprobar</button>`}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">No hay ventas en estas fechas.</td></tr>`;
 }
@@ -802,7 +804,7 @@ function bajar(nombre, filas) {
 }
 document.querySelector("[data-x]").parentElement.onclick = e => {
   const b = e.target.closest("[data-x]"); if (!b || !datos) return;
-  const t = b.dataset.x, V = datos.ventas, vend = ($("vend").value || "todas") + ({ preventa: "_preventa", cerrada: "_venta-cerrada", sin: "_sin-clasificar", pcerrada: "_preventa-cerrada" }[$("modo").value] || "");
+  const t = b.dataset.x, V = datos.ventas, vend = ($("vend").value || "todas") + ({ preventa: "_preventa", nueva: "_preventa-nueva", cerrada: "_venta-cerrada", sin: "_sin-clasificar", pcerrada: "_preventa-cerrada" }[$("modo").value] || "");
   const suf = `${vend}_${$("desde").value}_al_${$("hasta").value}.csv`;
   if (t === "detalle") {
     const f = [["Fecha", "Hora", "Vendedora", "Tipo", "Cliente", "Producto", "Tipo de producto", "Tipo de venta", "Código", "Cantidad", "Precio unitario (S/)", "Subtotal (S/)", "Estado", "Nota", "Fecha de registro"]];
