@@ -196,11 +196,14 @@ export default {
     // Ventas completas, con el cierre anotado en cada producto
     const conCierres = async ventas => { const m = await leerCierres(ventas); return ventas.map(v => ({ ...v, items: JSON.stringify(detallar(v, m).map(p => p.x)) })); };
     // Partes de ventas que corresponden a un rango: registradas o con una preventa cerrada en esas fechas
-    const partesEntre = async (desde, hasta, vend) => {
+    const partesEntre = async (desde, hasta, vend, movidas) => {
       const { results } = await env.DB.prepare(`SELECT * FROM ventas WHERE (fecha BETWEEN ? AND ? OR id IN (SELECT venta_id FROM cierres WHERE fecha BETWEEN ? AND ?))${vend ? " AND vendedora = ?" : ""} ORDER BY id DESC`)
         .bind(...[desde, hasta, desde, hasta, ...(vend ? [vend] : [])]).all();
       const m = await leerCierres(results);
-      return results.flatMap(v => partesDe(v, m)).filter(p => p.fecha >= desde && p.fecha <= hasta).sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0);
+      const partes = results.flatMap(v => partesDe(v, m));
+      // movidas: preventas registradas en esas fechas y cerradas otro día (cuentan el día del cierre); solo para informar
+      if (movidas) movidas.push(...partes.filter(p => p.etapa === "pcerrada" && p.fecha !== p.fechaReg && p.fechaReg >= desde && p.fechaReg <= hasta));
+      return partes.filter(p => p.fecha >= desde && p.fecha <= hasta).sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0);
     };
 
     const url = new URL(req.url);
@@ -303,7 +306,20 @@ export default {
     if (ruta === "/api/hoy" && req.method === "GET") {
       if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
       const hoy = fechaPeru();
-      return json({ fecha: hoy, ventas: await partesEntre(hoy, hoy, vendedora), modos: MODOS });   // "modos" le avisa a la página que ya puede pedir preventa / venta cerrada
+      return json({ fecha: hoy, ventas: await partesEntre(hoy, hoy, vendedora), modos: MODOS, dias: true });   // "modos" y "dias" le avisan a la página que ya puede usar esas opciones
+    }
+
+    // ---------- Ventas por día de la vendedora: solo consulta y solo las suyas ----------
+    // Un día queda cerrado al terminar (medianoche de Perú): /api/venta siempre guarda con la fecha actual del servidor
+    // y no existe ninguna ruta para que la vendedora edite una venta ni registre en otra fecha.
+    if (ruta === "/api/dias" && req.method === "GET") {
+      if (!pinOk) return json({ error: "Vuelve a entrar con tu PIN." }, 401);
+      const desde = url.searchParams.get("desde") || "", hasta = url.searchParams.get("hasta") || "";
+      const dia = s => /^20\d\d-\d\d-\d\d$/.test(s) ? Date.parse(s + "T12:00:00Z") : NaN;
+      const largo = (dia(hasta) - dia(desde)) / 864e5;
+      if (!(largo >= 0 && largo <= 31)) return json({ error: "Elige un día, una semana o un mes." }, 400);
+      const movidas = [], ventas = await partesEntre(desde, hasta, vendedora, movidas);
+      return json({ hoy: fechaPeru(), desde, hasta, ventas, movidas });
     }
 
     // ---------- Preventas de la vendedora: las que faltan cerrar y las cerradas en los últimos 30 días ----------
