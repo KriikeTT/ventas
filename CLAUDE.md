@@ -56,6 +56,7 @@ Para probar sin tocar datos reales: servir la carpeta en local y simular las res
 ## Historial de cambios
 
 <!-- historial: lo más nuevo arriba -->
+- 21/12/2026 — Lista de modelos actualizada: nuevos Changan CS35 Plus y Hyundai Accent 2024+ sin código; Tucson CM-516 vuelve a estar disponible
 - 19/12/2026 — Se crea este CLAUDE.md con el contexto del proyecto para trabajar también desde la laptop
 - 19/12/2026 — Mis ventas por día: consulta de solo lectura por día, semana o mes para cada vendedora
 - 18/12/2026 — Preventa nueva: lista ampliada con webs oficiales y opción para escribir otra marca o modelo
