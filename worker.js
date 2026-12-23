@@ -52,7 +52,7 @@ const SQL_CIERRES = `CREATE TABLE IF NOT EXISTS cierres (
   fecha TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (venta_id, idx))`;
 const SQL_INDICE_CIERRES = "CREATE INDEX IF NOT EXISTS cierres_fecha ON cierres(fecha, venta_id)";
 // Datos privados (clave "tarifas": pago por hora y comisiones). Se guardan solo en la base, nunca en el código,
-// porque el código es público. Formato: {"hora":0,"piso":0,"pisadera":0,"portaplaca":0,"correlluvia":0,"cobertor":0} ("cobertor" es opcional: si falta se paga 0 y el Admin lo avisa)
+// porque el código es público. Formato: {"hora":0,"piso":0,"pisadera":0,"portaplaca":0,"correlluvia":0,"cobertor":0,"tapasol":0,"ambientador":0} ("cobertor", "tapasol" y "ambientador" son opcionales: si faltan se paga 0 y el Admin lo avisa)
 const SQL_CONFIG = "CREATE TABLE IF NOT EXISTS config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)";
 // Intentos fallidos de la clave de administrador, para bloquear a quien intente adivinarla
 const SQL_INTENTOS = "CREATE TABLE IF NOT EXISTS intentos (ip TEXT NOT NULL, ts INTEGER NOT NULL)";
@@ -119,7 +119,7 @@ const anioCorto = a => {
   if (r) return `${r[1]}-${r[2]}`;
   const m = s.match(/((?:19|20)\d\d)\s*(\+)?/); return m ? m[1] + (m[2] || "") : "";
 };
-const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : /COBERTOR/.test(t) ? "cobertor" : "piso"; };
+const catDe = s => { const t = N(s); return /CORRE\s*LLUVIA|CORTA\s*LLUVIA/.test(t) ? "correlluvia" : /PISADERA/.test(t) ? "pisadera" : /PORTA\s*PLACA/.test(t) ? "portaplaca" : /COBERTOR/.test(t) ? "cobertor" : /TAPA\s*SOL/.test(t) ? "tapasol" : /AMBIENTADOR/.test(t) ? "ambientador" : "piso"; };
 function armarCatalogo(data) {
   const porId = new Map(), porNombre = new Map();
   for (const [veh, filas, cod, anio, , pre] of data.modelos || []) {
@@ -253,8 +253,8 @@ export default {
           return json({ error: `El precio de “${x.nombre}” no puede ser menor al original (S/ ${o.precio.toFixed(2)}). Solo se puede modificar a un precio mayor.` }, 400);
         if (!(x.precio > 0)) return json({ error: `Escribe el precio de “${x.nombre}”.` }, 400);
       }
-      // "pisos" cuenta solo pisos; correlluvias, pisaderas y portaplacas van en items y se suman aparte en las páginas
-      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA|PORTA\s*PLACA|COBERTOR/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+      // "pisos" cuenta solo pisos; correlluvias, pisaderas, portaplacas y demás accesorios van en items y se suman aparte en las páginas
+      const esPiso = n => !/CORRE\s*LLUVIA|CORTA\s*LLUVIA|PISADERA|PORTA\s*PLACA|COBERTOR|TAPA\s*SOL|AMBIENTADOR/i.test(n.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
       const pisos = items.filter(x => esPiso(x.nombre)).reduce((s, x) => s + x.cant, 0);
       // descuento en soles por combos o precios especiales: no puede pasar el subtotal
       const subtotal = items.reduce((s, x) => s + x.precio * x.cant, 0);
@@ -406,11 +406,11 @@ export default {
         const desde = url.searchParams.get("desde") || "2000-01-01", hasta = url.searchParams.get("hasta") || "2999-12-31";
         const cfg = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'tarifas'").first();
         let T = null; try { T = cfg && JSON.parse(cfg.valor); } catch (e) {}
-        const CATS = ["piso", "pisadera", "portaplaca", "correlluvia", "cobertor"], OPCIONAL = ["cobertor"];
+        const CATS = ["piso", "pisadera", "portaplaca", "correlluvia", "cobertor", "tapasol", "ambientador"], OPCIONAL = ["cobertor", "tapasol", "ambientador"];
         if (!T || !["hora", ...CATS].every(k => (OPCIONAL.includes(k) && T[k] == null) || (typeof T[k] === "number" && T[k] >= 0))) return json({ faltaTarifas: true, pagos: {} });
         const asis = (await env.DB.prepare(`SELECT vendedora, ${COLS_ASIS} FROM asistencia WHERE fecha BETWEEN ? AND ?`).bind(desde, hasta).all()).results;
         const partes = (await partesEntre(desde, hasta, "")).filter(p => p.estado === "aprobada");
-        const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0, cobertor: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
+        const contar = L => { const o = { piso: 0, pisadera: 0, portaplaca: 0, correlluvia: 0, cobertor: 0, tapasol: 0, ambientador: 0 }; L.forEach(p => JSON.parse(p.items).forEach(x => o[catDe(x.nombre)] += +x.cant || 0)); return o; };
         const suma = o => Object.values(o).reduce((s, n) => s + n, 0), pagos = {};
         for (const v of VENDEDORAS) {
           const A = asis.filter(r => r.vendedora === v), P = partes.filter(p => p.vendedora === v), C = P.filter(p => p.etapa !== "preventa"), c = contar(C);
