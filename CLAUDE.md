@@ -44,6 +44,7 @@ Para probar sin tocar datos reales: servir la carpeta en local y simular las res
 
 - Comprobar "Mis ventas por día" con el PIN de una vendedora y ventas reales (el servidor se desplegó el 19/12/2026).
 - Primera revisión mensual de modelos nuevos: 01/01/2027. Es una tarea programada de Claude que vive solo en la PC de escritorio.
+- Tapasoles y ambientadores (nuevos en MODELOS 23/12) aún no salen en el formulario: `construir.ps1` y `worker.js` (`catDe`) no los reconocen y el Worker los trataría como piso sin precio. Agregarlos necesita cambiar los dos y desplegar el Worker en Cloudflare.
 - En `marcas-peru.txt`, Geely, GAC, Ford, Peugeot, Citroën, Fiat, Jeep y Maxus no se pudieron contrastar con su web oficial.
 
 ## Regla para Claude (siempre)
@@ -56,6 +57,7 @@ Para probar sin tocar datos reales: servir la carpeta en local y simular las res
 ## Historial de cambios
 
 <!-- historial: lo más nuevo arriba -->
+- 23/12/2026 — Lista de modelos actualizada (MODELOS 23/12): agotados Rush mecánico CM-531, Picanto, Mazda CX5 (CM-545 y sin código), Changan X7 Plus CM-518 y Elantra CM-554
 - 21/12/2026 — Lista de modelos actualizada: nuevos Changan CS35 Plus y Hyundai Accent 2024+ sin código; Tucson CM-516 vuelve a estar disponible
 - 19/12/2026 — Se crea este CLAUDE.md con el contexto del proyecto para trabajar también desde la laptop
 - 19/12/2026 — Mis ventas por día: consulta de solo lectura por día, semana o mes para cada vendedora
